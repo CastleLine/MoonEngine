@@ -105,6 +105,7 @@ int gt4_race_run_phantom_count(const gt4_race_run *r);
 int gt4_race_run_phantom_pose(const gt4_race_run *r, int i, float pos[3], float rot[9],
                               float wheels[4][3]);
 uint32_t gt4_race_run_phantom_car(const gt4_race_run *r, int i);
+uint32_t gt4_race_run_phantom_entry(const gt4_race_run *r, int i);
 float gt4_race_run_phantom_speed(const gt4_race_run *r, int i);
 /* Phantom i's display name (set by race_game before the grid screen), "" if none. */
 const char *gt4_race_run_phantom_name(const gt4_race_run *r, int i);

@@ -23,17 +23,17 @@
 #include <string.h>
 #include <stdio.h>
 
-enum { CARS = 6, BLOCK = 512, VOICES = GT4_SD_VOICES, REVERB = 1 << 17 };
+enum { CARS = 6, AUDIO_CARS = CARS + 8, BLOCK = 512, VOICES = GT4_SD_VOICES, REVERB = 1 << 17 };
 struct race_audio {
     gt4_vol *vol;
     gt4_race_effects *effects;
-    gt4_engine_bank *bank[CARS][3], *road;
+    gt4_engine_bank *bank[AUDIO_CARS][3], *road;
     gt4_sd *sd;
-    gt4_sd_engine engine[CARS][3];
-    gt4_sd_handle tone[CARS][GT4_CAR_TONES], ambient[10];
+    gt4_sd_engine engine[AUDIO_CARS][3];
+    gt4_sd_handle tone[AUDIO_CARS][GT4_CAR_TONES], ambient[10];
     gt4_sd_handle refueling;
     const gt4_race_effect *tone_effect[GT4_CAR_TONES], *effect_by_enum[80];
-    gt4_car_sound_state state[CARS];
+    gt4_car_sound_state state[AUDIO_CARS];
     gt4_car_sound_setup setup;
     gt4_ambient_state ambient_state;
     int16_t depth;
@@ -58,14 +58,14 @@ struct race_audio {
     int last_count;
     float camera_eye[3], camera_rows[9];
     int camera_view, have_camera, have_setup;
-    int cars, playing, frames;
+    int cars, phantoms, playing, frames;
     float eye_previous[3];
     int have_eye, camera_cut;
     float second_eye[3], second_rows[9], second_previous[3];
     int split_listener, second_view, second_have_eye, second_cut;
     uint32_t random;
-    gt4_car_backfire backfire[6];
-    unsigned exhaust_count[6];
+    gt4_car_backfire backfire[AUDIO_CARS];
+    unsigned exhaust_count[AUDIO_CARS];
     float sdvol, sdvol_music;
     int16_t sine[4096];
     /* the registers the callback plays, and what it reports back */
@@ -346,6 +346,11 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
     a->music_volume = 0;
     a->vol = gt4_vol_open(disc, &error);
     a->cars = gt4_race_run_cars(run);
+    a->phantoms = gt4_race_run_phantom_count(run);
+    if (a->phantoms < 0)
+        a->phantoms = 0;
+    if (a->cars + a->phantoms > AUDIO_CARS)
+        a->phantoms = AUDIO_CARS - a->cars;
     if (!a->mutex || !a->vol || a->cars < 1 || a->cars > CARS)
         goto fail;
     /* 0033C180 +0x1C..+0x80 restores the complete option jukebox;
@@ -453,6 +458,43 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
     uint8_t *labels = gt4_vol_read(a->vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &labels_size);
     for (int i = 0; i < a->cars; i++) {
         uint32_t garage = GT4_U32(entries + i * 4) + 0x20;
+        uint8_t row[256];
+        for (int k = 0; k < 3; k++) {
+            a->engine[i][k].hw[0] = a->engine[i][k].hw[1] = -1;
+            gt4_engine_control_init(&a->engine[i][k].control);
+        }
+        for (int k = 0; k < GT4_CAR_TONES; k++)
+            a->tone[i][k].voice = -1;
+        gt4_car_sound_state_reset(a->state + i);
+        gt4_car_backfire_init(a->backfire + i);
+        /* 00445518: ENGINE row +0x18 soundNum; 00445548: MUFFLER row +6
+           picks normal0..3; 00445650: TURBINE row +9 adds 4. 003923D0:
+           controller +0x28 the engine bank, +0x2C roadnoiz.es, +0x2CC the
+           exhaust (folder bank). */
+        if (!fetch_row(garage, 0x38, row))
+            continue;
+        unsigned id = row[24] | (unsigned)row[25] << 8;
+        int variant = 0;
+        if (fetch_row(garage, 0xd0, row))
+            variant = row[6];
+        if (fetch_row(garage, 0xb0, row) && row[9])
+            variant += 4;
+        const char *label = gt4_specdb_label_for_id(labels, labels_size, GT4_U32(garage));
+        a->bank[i][0] = gt4_engine_bank_open_car(a->vol, label, id, -1);
+        a->bank[i][1] = a->road;
+        a->bank[i][2] = gt4_engine_bank_open_car(a->vol, label, id, variant);
+        for (int k = 0; k < 3; k++)
+            a->engine[i][k].bank = a->bank[i][k];
+        printf("race audio: car %d engine=%05u variant=%d layers=%u/%u/%u\n", i, id, variant,
+               a->bank[i][0] ? a->bank[i][0]->count : 0, a->road ? a->road->count : 0,
+               a->bank[i][2] ? a->bank[i][2]->count : 0);
+    }
+    for (int j = 0; j < a->phantoms; j++) {
+        uint32_t entry = gt4_race_run_phantom_entry(run, j);
+        int i = a->cars + j;
+        if (!entry)
+            continue;
+        uint32_t garage = entry + 0x20;
         uint8_t row[256];
         for (int k = 0; k < 3; k++) {
             a->engine[i][k].hw[0] = a->engine[i][k].hw[1] = -1;
@@ -685,11 +727,22 @@ static void tick(race_audio *a, const gt4_race_run *run, const float *eye, const
     listener(a, &l, eye, rows, view);
     uint32_t cond = gt4_race_run_conductor(run), race = GT4_U32(cond);
     uint32_t list = GT4_U32(race + 0x60);
-    for (int i = 0; i < a->cars; i++) {
-        uint32_t entry = GT4_U32(GT4_U32(list + 8) + (uint32_t)i * 4);
+    int total = a->cars + a->phantoms;
+    for (int i = 0; i < total; i++) {
+        uint32_t entry, car;
+        if (i < a->cars) {
+            entry = GT4_U32(GT4_U32(list + 8) + (uint32_t)i * 4);
+            car = gt4_race_run_car(run, i);
+        } else {
+            int j = i - a->cars;
+            entry = gt4_race_run_phantom_entry(run, j);
+            car = gt4_race_run_phantom_car(run, j);
+            if (!entry || !car)
+                continue;
+        }
         /* 003D6D30 posts the presentation pulse before 003B5E80 reads
            entry+2890+64. The physical signal is consumed read-only. */
-        gt4_car_backfire_step(a->backfire + i, gt4_race_run_car(run, i), 1.f / 60.f);
+        gt4_car_backfire_step(a->backfire + i, car, 1.f / 60.f);
         uint32_t pulse = gt4_car_backfire_take(a->backfire + i);
         GT4_U32(entry + 0x2890 + 0x64) = a->exhaust_count[i] ? pulse : 0;
         gt4_car_sound_frame f;
@@ -1002,7 +1055,7 @@ void race_audio_pause(race_audio *a, int on)
     if (!a->sd) return;
     if (on) {
         gt4_sd_stop(a->sd, &a->refueling);
-        for (int i = 0; i < a->cars; i++) {
+        for (int i = 0; i < a->cars + a->phantoms; i++) {
             for (int k = 0; k < 3; k++)
                 gt4_sd_engine_stop(a->sd, &a->engine[i][k]);
             for (int k = 0; k < GT4_CAR_TONES; k++)
@@ -1012,7 +1065,7 @@ void race_audio_pause(race_audio *a, int on)
             gt4_sd_stop(a->sd, &a->ambient[k]);
         a->depth = 0xfff;
     } else {
-        for (int i = 0; i < a->cars; i++)
+        for (int i = 0; i < a->cars + a->phantoms; i++)
             gt4_car_sound_state_reset(a->state + i);
         gt4_ambient_state_reset(&a->ambient_state);
         a->ambient_state.started = 1;

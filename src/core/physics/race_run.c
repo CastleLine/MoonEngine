@@ -1400,6 +1400,10 @@ uint32_t gt4_race_run_phantom_car(const gt4_race_run *r, int i)
 {
     return r && !r->native_phantoms && i >= 0 && i < r->phantom_count ? r->phantom_car[i] : 0;
 }
+uint32_t gt4_race_run_phantom_entry(const gt4_race_run *r, int i)
+{
+    return r && !r->native_phantoms && i >= 0 && i < r->phantom_count ? r->phantom_entry[i] : 0;
+}
 const char *gt4_race_run_phantom_name(const gt4_race_run *r, int i)
 {
     if (!r || i < 0 || i >= r->phantom_count || r->cars + i >= MOON_MAX_CARS)
