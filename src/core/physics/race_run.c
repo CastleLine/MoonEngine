@@ -161,6 +161,13 @@ struct gt4_race_run {
     int phantom_placed; /* the field's real poses exist; phantoms put down once */
     float phantom_last_dist[MOON_MAX_PHANTOMS];
     int phantom_last_lap[MOON_MAX_PHANTOMS];
+    /* The rival bridge: the real car immediately ahead in the merged order
+       and its speed, fed to the phantom AI's 0x51/0x43 read. */
+    float phantom_rival_speed[MOON_MAX_PHANTOMS];
+    int phantom_rival_gap_i[MOON_MAX_PHANTOMS];
+    int phantom_rival_valid[MOON_MAX_PHANTOMS];
+    int phantom_src[MOON_MAX_PHANTOMS];
+    int phantom_line_copied;
     int legacy_recording;
     unsigned frames;                /* display time since the start event, at 60 Hz */
     int aspec_points;               /* func_003C0FF8, computed after the entries start */
@@ -184,6 +191,31 @@ struct gt4_race_run {
     int ghost_on;
     gt4_phys_pads outer; /* the caller's controller, around the ghost's */
 };
+
+static gt4_race_run *phantom_bridge_run;
+
+/* The rival bridge read from ai.c: the phantom conductor has no real car in
+   its six slots, so the car-ahead speed comes from the merged order instead.
+   The official conductor keeps the original per-slot read. */
+float gt4_phantom_rival_speed(uint32_t session, int rival, uint32_t car)
+{
+    if (session == PHANTOM_COND && phantom_bridge_run) {
+        gt4_race_run *r = phantom_bridge_run;
+        for (int j = 0; j < r->phantom_count; j++) {
+            if (r->phantom_car[j] != car)
+                continue;
+            if (!r->phantom_rival_valid[j])
+                break;
+            {
+                int gap = r->phantom_rival_gap_i[j];
+                int close = gap <= 3 ? 1 : 0;
+                GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x43) = (uint8_t)close;
+            }
+            return r->phantom_rival_speed[j];
+        }
+    }
+    return GT4_F32(session + 0x6698u + (uint32_t)(int32_t)rival * CAR_SIZE + 0x640);
+}
 
 static const uint32_t entry_at[MOON_CONDUCTOR_CARS] = {
     0x01bd7710u, 0x01bdacf0u, 0x01cd9190u, 0x01cdc770u, 0x01cdfd50u, 0x01ce3330u};
@@ -319,6 +351,26 @@ static float native_course_length(uint32_t cond)
    car blocks, states and per-player tail. The official conductor is copied
    once, then its car slots are replaced by phantom cars. It is stepped by
    the same gt4_step path; it never touches the official conductor. */
+/* The officials' conductor's own "race over": the official leader has
+   really finished, i.e. CAR_BLOCK_FINISH_DRIVE_STARTED (set by
+   session.c:1105 race_finish_line through gt4_car_finish_drive,
+   ai.c:2641) or its finish flag. No lap arithmetic. `last_lap` is the
+   leader's lap word when it finished (3 on a "3-lap" race in this data). */
+static int phantom_race_state(const gt4_race_run *r, int *last_lap)
+{
+    uint32_t o = GT4_U32(r->cond + CONDUCTOR_FIELD_POSITION_ORDER_U);
+    uint32_t lead;
+    if (o >= (uint32_t)r->cars)
+        return 0;
+    lead = r->cond + CONDUCTOR_FIELD_CARS_U + o * CAR_SIZE;
+    if (!GT4_U8(lead + CAR_POSITION + CAR_BLOCK_FINISH_DRIVE_STARTED) &&
+        !GT4_U8(lead + CAR_5B6))
+        return 0;
+    if (last_lap)
+        *last_lap = (int)(int16_t)GT4_U16(lead + CAR_POSITION + CAR_BLOCK_LAP_COUNT);
+    return 1;
+}
+
 static void make_phantoms(gt4_race_run *r, const gt4_race_desc *d)
 {
     int p = r->phantom_count, official = d->cars;
@@ -554,6 +606,15 @@ static void make_phantoms(gt4_race_run *r, const gt4_race_desc *d)
     }
     for (int i = 0; i < p; i++) {
         int src = official > 1 ? 1 + i % (official - 1) : 0;
+        /* If this phantom shares an official's car, clone that official:
+           its entry, its params and the line it actually drives. */
+        if (d->phantom_car[i]) {
+            for (int k = 1; k < official; k++)
+                if (d->car[k] == d->phantom_car[i]) {
+                    src = k;
+                    break;
+                }
+        }
         uint32_t entry = PHANTOM_ENTRY_BASE + (uint32_t)i * PHANTOM_ENTRY_SIZE,
                  car = PHANTOM_COND + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE;
         memcpy(gt4_ptr(entry), gt4_ptr(entry_at[src]), PHANTOM_ENTRY_SIZE);
@@ -562,6 +623,7 @@ static void make_phantoms(gt4_race_run *r, const gt4_race_desc *d)
         w32(entry + 0x347c, 1);
         r->phantom_entry[i] = entry;
         r->phantom_car[i] = car;
+        r->phantom_src[i] = src;
         if (d->phantom_car[i] && !getenv("MOON_PHANTOM_KEEP_OFFICIAL_CAR")) {
             if (!gt4_garage_new(entry + 0x20, d->phantom_car[i], &r->db, GARAGE_SCRATCH))
                 r->phantom_bad = 1;
@@ -591,12 +653,21 @@ static void make_phantoms(gt4_race_run *r, const gt4_race_desc *d)
         GT4_U8(car + CAR_56B) = 0;
         {
             uint32_t obj = car + CAR_FIELD_DRIVER_MODEL;
+            /* The entry was cloned from official `src`; give the phantom the
+               line/section/state/flags that official actually drives. Line 6
+               is the grid placement line, not the racing line. */
+            uint32_t ocar = COND + CONDUCTOR_FIELD_CARS_U + (uint32_t)src * CAR_SIZE;
+            uint32_t oobj = ocar + CAR_FIELD_DRIVER_MODEL;
             GT4_U32(obj + 0xe4) = PHANTOM_COND;
             GT4_U32(obj + 0xe8) = car;
             GT4_U32(obj + 0xec) = PHANTOM_COND + CONDUCTOR_FIELD_LINES_U;
-            GT4_U8(obj + 0x1c) = 6; /* the course's own line, as the officials use */
-            GT4_U8(obj + 0x1d) = 0;
-            GT4_U8(obj + 0x1e) = 2;
+            GT4_U8(obj + 0x1c) = GT4_U8(oobj + 0x1c);
+            GT4_U8(obj + 0x1d) = GT4_U8(oobj + 0x1d);
+            GT4_U8(obj + 0x1e) = GT4_U8(oobj + 0x1e);
+            GT4_U8(obj + 0x1f) = GT4_U8(oobj + 0x1f);
+            fprintf(stderr, "phantom line: i=%d src=%d line=%u sec=%u state=%u flags=%u\n", i,
+                    src, GT4_U8(obj + 0x1c), GT4_U8(obj + 0x1d), GT4_U8(obj + 0x1e),
+                    GT4_U8(obj + 0x1f));
         }
         /* The merged classification needs the same official-scale base the
            hand placement used: the field's start distance, stepped back one
@@ -1588,14 +1659,25 @@ static void build_classification(gt4_race_run *r)
                                   (float)r->phantom_lap0[i - official] * len +
                                   r->phantom_travelled[i - official];
                     e->laps = (int16_t)(total / len);
+                    {
+                        int last = 0;
+                        if (phantom_race_state(r, &last) && last > 0 && e->laps > last)
+                            e->laps = last;
+                    }
                     e->distance = total - (float)e->laps * len;
                 }
             e->progress = entrant_progress_hold(e, course_len);
                 e->live_rank = (int8_t)GT4_U8(car + CAR_FIELD_POSITION);
-                if (GT4_U8(car + CAR_5B6) && !r->finish_seen[i]) {
-                    r->finish_seen[i] = 1;
-                    r->finish_serial[i] = ++r->finish_next;
-                    r->finish_time[i] = GT4_U32(r->cond + CONDUCTOR_FIELD_RACE_CLOCK_U) / 3u;
+                {
+                    int last = 0;
+                    int plap = (int16_t)GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT);
+                    if (phantom_race_state(r, &last) && last > 0 && plap >= last &&
+                        GT4_U8(car + CAR_5B6) && !r->finish_seen[i]) {
+                        r->finish_seen[i] = 1;
+                        r->finish_serial[i] = ++r->finish_next;
+                        r->finish_time[i] =
+                            GT4_U32(r->cond + CONDUCTOR_FIELD_RACE_CLOCK_U) / 3u;
+                    }
                 }
                 e->finished = r->finish_seen[i];
                 e->finish_time = r->finish_time[i];
@@ -1661,6 +1743,11 @@ static void build_classification(gt4_race_run *r)
                               (float)r->phantom_lap0[i - official] * len +
                               r->phantom_travelled[i - official];
                 e->laps = (int16_t)(total / len);
+                {
+                    int last = 0;
+                    if (phantom_race_state(r, &last) && last > 0 && e->laps > last)
+                        e->laps = last;
+                }
                 e->distance = total - (float)e->laps * len;
             }
             e->progress = entrant_progress_hold(e, course_len);
@@ -2914,6 +3001,161 @@ static void phantom_hold_start(gt4_race_run *r)
         GT4_U32(COND + CONDUCTOR_FIELD_RUNNING_CLOCK_U));
 }
 
+/* Feed each phantom the real car directly ahead in the last merged order:
+   its speed caps the phantom's target (ai.c's 0x51 read) and the gap sets
+   the 0x43 penalty. We write 0x51 before the step, so the driver model in
+   that step reads the bridge; the conductor's own car-vs-car may overwrite
+   it later in the step, but the next frame rewrites it. */
+static void phantom_bridge_update(gt4_race_run *r)
+{
+    phantom_bridge_run = r;
+    if (!r || r->native_phantoms || r->phantom_count <= 0)
+        return;
+    int official = r->cars;
+    for (int j = 0; j < r->phantom_count; j++) {
+        uint32_t car = r->phantom_car[j];
+        r->phantom_rival_valid[j] = 0;
+        r->phantom_rival_gap_i[j] = 0;
+        r->phantom_rival_speed[j] = 0.f;
+        if (!car)
+            continue;
+        int id = official + j;
+        if (r->class_n <= 0 || id >= r->class_n) {
+            GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x51) = 0xff;
+            continue;
+        }
+        gt4_race_entrant *e = &r->entrants[id];
+        gt4_race_entrant *ahead = NULL;
+        for (int k = 0; k < r->class_n; k++) {
+            gt4_race_entrant *o = &r->entrants[r->class_order[k]];
+            if (o->place == e->place - 1) {
+                ahead = o;
+                break;
+            }
+        }
+        if (e->place <= 1 || !ahead || !ahead->car || ahead->finished) {
+            GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x51) = 0xff;
+            continue;
+        }
+        {
+            float gap = ahead->progress - e->progress;
+            float my_speed = GT4_F32(car + CAR_SPEED);
+            float ahead_speed = GT4_F32(ahead->car + CAR_SPEED);
+            uint32_t pobj = car + CAR_FIELD_DRIVER_MODEL;
+            /* Pre-traffic: rival-speed cap only, the game's 5 m follow range. */
+            int near = gap > 0.f && gap <= 5.f && my_speed > ahead_speed;
+            if (near) {
+                r->phantom_rival_valid[j] = 1;
+                r->phantom_rival_gap_i[j] = (int)(gap + 0.5f);
+                r->phantom_rival_speed[j] = ahead_speed;
+                GT4_U8(pobj + 0x51) = 0;
+            } else {
+                GT4_U8(pobj + 0x51) = 0xff;
+            }
+        }
+    }
+}
+
+#define MOON_AI_SETTINGS 0x00623e50u
+
+static void phantom_settings_dump(const char *when)
+{
+    fprintf(stderr,
+            "ai settings %s: +24=%08x +44=%08x +5c=%08x +64=%08x +67=%08x +74=%08x "
+            "+78=%08x +7c=%08x +80=%08x +bc=%08x +dc=%08x +e8=%08x\n",
+            when, GT4_U32(MOON_AI_SETTINGS + 0x24), GT4_U32(MOON_AI_SETTINGS + 0x44),
+            GT4_U32(MOON_AI_SETTINGS + 0x5c), GT4_U32(MOON_AI_SETTINGS + 0x64),
+            GT4_U32(MOON_AI_SETTINGS + 0x67), GT4_U32(MOON_AI_SETTINGS + 0x74),
+            GT4_U32(MOON_AI_SETTINGS + 0x78), GT4_U32(MOON_AI_SETTINGS + 0x7c),
+            GT4_U32(MOON_AI_SETTINGS + 0x80), GT4_U32(MOON_AI_SETTINGS + 0xbc),
+            GT4_U32(MOON_AI_SETTINGS + 0xdc), GT4_U32(MOON_AI_SETTINGS + 0xe8));
+}
+
+static void phantom_profile_line(const char *kind, int idx, uint32_t car)
+{
+    uint32_t sess = GT4_U32(car + CAR_SESSION);
+    int player = (int)GT4_U8(car + CAR_PLAYER);
+    uint32_t prof = GT4_U32(sess + 0x10024u + (uint32_t)player * 4u);
+    uint32_t params = GT4_U32(car + CAR_PARAMS);
+    fprintf(stderr,
+            "%s i=%d car=%08x player=%d prof=%08x "
+            "p18=%08x p1c=%08x p20=%08x p60=%08x p64=%08x p67=%08x p6c=%08x p70=%08x "
+            "p74=%08x p78=%08x p7c=%08x p80=%08x pbc=%08x "
+            "par31=%08x par32=%08x par54=%08x par103c=%08x par106c=%08x par1070=%08x "
+            "par1084=%08x\n",
+            kind, idx, car, player, prof, GT4_U32(prof + 0x18), GT4_U32(prof + 0x1c),
+            GT4_U32(prof + 0x20), GT4_U32(prof + 0x60), GT4_U32(prof + 0x64),
+            GT4_U32(prof + 0x67), GT4_U32(prof + 0x6c), GT4_U32(prof + 0x70),
+            GT4_U32(prof + 0x74), GT4_U32(prof + 0x78), GT4_U32(prof + 0x7c),
+            GT4_U32(prof + 0x80), GT4_U32(prof + 0xbc), GT4_U32(params + 0x31),
+            GT4_U32(params + 0x32), GT4_U32(params + 0x54), GT4_U32(params + 0x103c),
+            GT4_U32(params + 0x106c), GT4_U32(params + 0x1070), GT4_U32(params + 0x1084));
+}
+
+static void phantom_profile_dump(gt4_race_run *r)
+{
+    fprintf(stderr, "phantom profile dump f=%u\n", r->frames);
+    for (int i = 0; i < r->cars; i++)
+        phantom_profile_line("official", i,
+                             r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE);
+    for (int j = 0; j < r->phantom_count; j++)
+        phantom_profile_line("phantom", j, r->phantom_car[j]);
+    fprintf(stderr,
+            "profile table official: %08x %08x %08x %08x %08x %08x\n",
+            GT4_U32(r->cond + 0x10024u), GT4_U32(r->cond + 0x10024u + 4u),
+            GT4_U32(r->cond + 0x10024u + 8u), GT4_U32(r->cond + 0x10024u + 12u),
+            GT4_U32(r->cond + 0x10024u + 16u), GT4_U32(r->cond + 0x10024u + 20u));
+    fprintf(stderr, "profile table phantom : %08x %08x %08x %08x %08x %08x\n",
+            GT4_U32(PHANTOM_COND + 0x10024u), GT4_U32(PHANTOM_COND + 0x10024u + 4u),
+            GT4_U32(PHANTOM_COND + 0x10024u + 8u), GT4_U32(PHANTOM_COND + 0x10024u + 12u),
+            GT4_U32(PHANTOM_COND + 0x10024u + 16u), GT4_U32(PHANTOM_COND + 0x10024u + 20u));
+}
+
+/* Measurement only: official 5 vs phantom 0, the same car in the same
+   event, every 30 frames and on every corner-state change. */
+static void phantom_side_trace(gt4_race_run *r)
+{
+    static int prev_state[2] = {-1, -1};
+    static float prev_ratio[2] = {-1e9f, -1e9f};
+    if (!r || r->phantom_count < 1 || r->cars < 6)
+        return;
+    uint32_t cars[2];
+    cars[0] = r->cond + CONDUCTOR_FIELD_CARS_U + 5u * CAR_SIZE;
+    cars[1] = r->phantom_car[0];
+    for (int k = 0; k < 2; k++) {
+        uint32_t car = cars[k], b = car + CAR_POSITION, obj = car + CAR_FIELD_DRIVER_MODEL;
+        int player = (int)GT4_U8(car + CAR_PLAYER);
+        float ratio = GT4_F32(0x01eeffa0u + (uint32_t)player * 4u);
+        int st = (int)GT4_U8(obj + 0x1e);
+        int changed = st != prev_state[k] || fabsf(ratio - prev_ratio[k]) > 1e-4f;
+        if (!(r->frames % 30 == 0) && !changed)
+            continue;
+        prev_state[k] = st;
+        prev_ratio[k] = ratio;
+        fprintf(stderr,
+                "side f=%u kind=%s dist=%.2f speed=%.2f thr=%.3f "
+                "st1b=%u st1c=%u st1d=%u st1e=%u st1f=%u g4af=%d s49=%d s4a=%d s4b=%d s4c=%d "
+                "t18=%u g43=%d w44=%.2f r51=%d "
+                "f58=%.2f f5c=%.2f u67=%u g74=%.2f g78=%.2f "
+                "ratio=%.3f cruise=%.2f target=%.2f throttle=%.3f lead=%u fd8=%.2f\n",
+                r->frames, k ? "phantom" : "official",
+                GT4_F32(car + CAR_FIELD_COURSE_DISTANCE), GT4_F32(car + CAR_SPEED),
+                GT4_F32(b + CAR_BLOCK_THROTTLE_REQ), GT4_U8(obj + 0x1b), GT4_U8(obj + 0x1c),
+                GT4_U8(obj + 0x1d), GT4_U8(obj + 0x1e), GT4_U8(obj + 0x1f),
+                (int)(int8_t)GT4_U8(car + CAR_POSITION + CAR_BLOCK_UNK_4AF),
+                (int)(int8_t)GT4_U8(obj + 0x49),
+                (int)(int8_t)GT4_U8(obj + 0x4a), (int)(int8_t)GT4_U8(obj + 0x4b),
+                (int)(int8_t)GT4_U8(obj + 0x4c), GT4_U16(obj + 0x18),
+                (int)(int8_t)GT4_U8(obj + 0x43),
+                GT4_F32(obj + 0x44), (int)(int8_t)GT4_U8(obj + 0x51), GT4_F32(obj + 0x58),
+                GT4_F32(obj + 0x5c), GT4_U8(obj + 0x67), GT4_F32(obj + 0x74),
+                GT4_F32(obj + 0x78), ratio, GT4_F32(obj + 0x24), GT4_F32(obj + 0x28),
+                GT4_F32(obj + 0x34),
+                GT4_U16(GT4_U32(car + CAR_SESSION) + 0xf878u + (uint32_t)player * 2u),
+                GT4_F32(GT4_U32(car + CAR_PARAMS) + 0xfd8));
+    }
+}
+
 int gt4_race_run_frame(gt4_race_run *r)
 {
 #ifndef MOON_LEGACY_RECORDING
@@ -2933,6 +3175,8 @@ int gt4_race_run_frame(gt4_race_run *r)
         gt4_race_queue_push(session + 0xf4, 1, 0, 0);
     gt4_race_queue_age(RACE + 0xf4); /* func_00389758 -> 003B75D8: last frame's events age */
     int official_release = gt4_race_run_countdown(r, 0) <= 0;
+    if (r->frames == 120 && getenv("MOON_PHANTOM_PROFILE_TRACE"))
+        phantom_settings_dump("pre-official");
     gt4_race_before_step(RACE);
     if (r->cars == 2 && GT4_U32(r->cond + CONDUCTOR_FIELD_SESSION_VTABLE) == TT_VT) {
         /* the Time Trial: the ghost's controller around the caller's */
@@ -2960,6 +3204,9 @@ int gt4_race_run_frame(gt4_race_run *r)
             native_phantoms_step(r);
         } else {
             int rolling = r->phantom_rolling_start;
+            phantom_bridge_update(r);
+            if (r->frames == 120 && getenv("MOON_PHANTOM_PROFILE_TRACE"))
+                phantom_settings_dump("pre-phantom");
             gt4_race_before_step(PHANTOM_RACE);
             gt4_step(r->phantom_cond, 0, STEP_BUF);
             gt4_race_after_step(PHANTOM_RACE);
@@ -2992,6 +3239,28 @@ int gt4_race_run_frame(gt4_race_run *r)
                    one-frame zero. */
                 uint32_t car = r->phantom_car[i];
                 int lap = (int16_t)GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT);
+                /* Mirror the officials' lap freeze: race_finish_line() calls
+                   gt4_car_finish_drive(), whose CAR_BLOCK_FINISH_DRIVE_STARTED
+                   makes laps.c skip the next increment. The phantom
+                   conductor's finish event does not set it, so clamp here at
+                   the race's total laps and set the same flag; the car keeps
+                   driving. RACE+0 is the lap count make_race() wrote. */
+                {
+                    int last = 0;
+                    if (phantom_race_state(r, &last) && last > 0) {
+                        if (lap > last) {
+                            GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT) = (uint16_t)last;
+                            lap = last;
+                        }
+                        if (lap >= last) {
+                            if (!GT4_U8(car + CAR_POSITION +
+                                        CAR_BLOCK_FINISH_DRIVE_STARTED))
+                                GT4_U8(car + CAR_POSITION +
+                                       CAR_BLOCK_FINISH_DRIVE_STARTED) = 1;
+                            GT4_U8(car + CAR_5B6) = 1;
+                        }
+                    }
+                }
                 {
                     /* Keep each phantom's lap word on the officials' scale:
                        a phantom sitting on the start line crosses it on the
@@ -3141,6 +3410,10 @@ int gt4_race_run_frame(gt4_race_run *r)
         elim_hold(r);
     }
     gt4_race_after_step(RACE);
+    if (r->frames == 120 && getenv("MOON_PHANTOM_PROFILE_TRACE"))
+        phantom_profile_dump(r);
+    if (getenv("MOON_PHANTOM_SIDE_TRACE") && r->frames >= 120 && r->frames <= 1200)
+        phantom_side_trace(r);
     /* 0033C538: prop manager runs after 00389990 world simulation. */
     gt4_course_objects_step(r->objects, r->cond, dt);
     r->frames++;

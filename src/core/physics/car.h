@@ -618,6 +618,9 @@ int gt4_ground_off_road(uint32_t g);                                          /*
 void gt4_ground_query(uint32_t course, uint32_t g);                           /* func_00395760 */
 void gt4_car_place(uint32_t car, uint32_t id, float x, float y, float h,
                    float heading);        /* func_003630C0 */
+/* race_run.c: the phantom conductor's rival speed from the merged order;
+   the official conductor uses the original per-slot read. */
+float gt4_phantom_rival_speed(uint32_t session, int rival, uint32_t car);
 void gt4_car_ground_speeds(uint32_t car); /* func_0035DE20 */
 void gt4_car_suspension(uint32_t car);    /* func_0036A758 */
 void gt4_car_chassis(uint32_t car);       /* func_00344530 */

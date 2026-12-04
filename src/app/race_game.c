@@ -1568,6 +1568,20 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 snprintf(d.phantom_label[j], sizeof d.phantom_label[j], "%s", picked[j].car);
                 d.phantom_color[j] = picked[j].color;
             }
+            {
+                /* Test-only: force one phantom into a named car, so a live
+                   run can put it in the same model as an official. */
+                const char *force = getenv("MOON_PHANTOM_CAR");
+                uint32_t fid = 0;
+                if (force && *force) {
+                    if (gt4_specdb_label(labels, n, force, &fid)) {
+                        d.phantom_car[0] = fid;
+                        snprintf(d.phantom_label[0], sizeof d.phantom_label[0], "%s", force);
+                        fprintf(stderr, "phantom car override: %s -> %08x\n", force, fid);
+                    } else
+                        fprintf(stderr, "phantom car override: %s not found\n", force);
+                }
+            }
         }
     }
     free(labels);

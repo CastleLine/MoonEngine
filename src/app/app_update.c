@@ -644,6 +644,17 @@ void app_update_finish(void)
     if (InterlockedCompareExchange(&state, 0, 0) == UP_READY)
         sweep(1);
 }
+/* The studio's updater view has no Windows implementation in this build. */
+void app_update_begin(int auto_check) { (void)auto_check; }
+int app_update_state(void) { return 0; }
+int app_update_progress(void) { return 0; }
+int app_update_available(char *ver, size_t n)
+{
+    if (ver && n)
+        ver[0] = '\0';
+    return 0;
+}
+int app_update_download(void) { return 0; }
 #ifdef MOON_UPDATE_FORCE
 /* tests: unpack a release zip into dir, then sweep(step) for each step until 2 */
 int app_update_test_install(const wchar_t *dir, const unsigned char *zip, size_t n,
@@ -715,4 +726,14 @@ void app_update_finish(void)
 void app_update_start(int enabled) { (void)enabled; }
 const char *app_update_status(void) { return NULL; }
 void app_update_finish(void) {}
+void app_update_begin(int auto_check) { (void)auto_check; }
+int app_update_state(void) { return 0; }
+int app_update_progress(void) { return 0; }
+int app_update_available(char *ver, size_t n)
+{
+    if (ver && n)
+        ver[0] = '\0';
+    return 0;
+}
+int app_update_download(void) { return 0; }
 #endif

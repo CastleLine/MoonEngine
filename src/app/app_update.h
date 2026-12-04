@@ -1,5 +1,6 @@
 #ifndef MOON_APP_UPDATE_H
 #define MOON_APP_UPDATE_H
+#include <stddef.h>
 /* P: stable builds check the project's GitHub releases for a newer version
    (Windows). Nothing in the game reads this. Dev builds never check.
 

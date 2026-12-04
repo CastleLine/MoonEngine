@@ -806,6 +806,8 @@ int gt4_ai_model(uint32_t obj)
     }
     prof = profile(obj);
     ratio = corner_speed(obj);
+    /* Measurement only: per-player corner ratio for the side-by-side trace. */
+    GT4_F32(0x01eeffa0u + (uint32_t)GT4_U8(car + CAR_PLAYER) * 4u) = ratio;
     {
         uint32_t h = session + 0xda6cu + 0xc + GT4_U8(b + CAR_BLOCK_PLAYER) * 0x4f0u;
         h_front = GT4_U32(h + 0x434); /* func_0045CC48 */
@@ -1223,8 +1225,7 @@ int gt4_ai_model(uint32_t obj)
             target = OF(0x28);
             how = OU8(0x1e);
             if (rival != -1 && (int16_t)GT4_U16(obj + 0x18) < 0x78) {
-                float v = GT4_F32(session + 0x6698u + (uint32_t)rival * CAR_SIZE +
-                                  0x640); /* func_0034C190 */
+                float v = gt4_phantom_rival_speed(session, (int)rival, car); /* func_0034C190 */
                 int8_t close = (int8_t)OU8(0x43);
                 if (close > 0 && close < 3)
                     v = v - K(0x40b1c71bu);
@@ -2506,6 +2507,10 @@ static void lane_change(uint32_t obj)
             to = r2;
         if (to >= 0) {
             gt4_ai_line_switch(obj, to, 0);
+            if (getenv("MOON_PHANTOM_LANE_TRACE"))
+                fprintf(stderr, "lane switch: %s car=%08x from=%d to=%d pass=1\n",
+                        GT4_U32(obj + 0xe4) == 0x01d10000u ? "phantom" : "official", car, line,
+                        to);
             GT4_U16(obj + 0x18) = 180;
             if (replay_mode(car))
                 driver_stats(car, 2, GT4_F32(b + CAR_BLOCK_SPEED));
@@ -2520,7 +2525,13 @@ static void lane_change(uint32_t obj)
         return;
     if (OU8(0x1c) == 6)
         return;
-    gt4_ai_line_switch(obj, 6, 0);
+    {
+        int from = OU8(0x1c);
+        gt4_ai_line_switch(obj, 6, 0);
+        if (getenv("MOON_PHANTOM_LANE_TRACE"))
+            fprintf(stderr, "lane switch: %s car=%08x from=%d to=6 pass=0\n",
+                    GT4_U32(obj + 0xe4) == 0x01d10000u ? "phantom" : "official", car, from);
+    }
 }
 
 /* func_00464C38: the driver kind (car+0x56B) the model takes over with;
