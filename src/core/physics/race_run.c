@@ -3163,6 +3163,61 @@ static void phantom_side_trace(gt4_race_run *r)
     }
 }
 
+/* Measurement only (MOON_PHANTOM_TRAFFIC_DUMP): every 120 frames, the
+   traffic state the driver model acts on, officials and phantoms side by
+   side. No field is written, so the race is unchanged. `cap` mirrors the
+   rival-speed cap's guard (ai.c rival != -1 && obj+0x18 < 0x78); `lane` is
+   the lane-change hold (>0); overlap is the frames where both are live. */
+static float traffic_rival_speed(const gt4_race_run *r, uint32_t car, int phantom, int idx)
+{
+    uint32_t obj = car + CAR_FIELD_DRIVER_MODEL;
+    if (phantom && idx >= 0 && idx < r->phantom_count && r->phantom_rival_valid[idx] &&
+        r->phantom_rival_speed[idx] > 0.f)
+        return r->phantom_rival_speed[idx];
+    int rival = (int8_t)GT4_U8(obj + 0x51);
+    if (rival < 0)
+        return -1.f;
+    return GT4_F32(GT4_U32(car + CAR_SESSION) + 0x6698u +
+                   (uint32_t)(int32_t)rival * CAR_SIZE + 0x640);
+}
+
+static void phantom_traffic_dump(gt4_race_run *r)
+{
+    if (!r || !getenv("MOON_PHANTOM_TRAFFIC_DUMP"))
+        return;
+    if (r->frames == 0 || r->frames % 120 != 0)
+        return;
+    for (int k = 0; k < 2; k++) {
+        int n = k ? r->phantom_count : r->cars;
+        for (int i = 0; i < n; i++) {
+            uint32_t car = k ? r->phantom_car[i]
+                             : r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE;
+            if (!car)
+                continue;
+            uint32_t obj = car + CAR_FIELD_DRIVER_MODEL;
+            int rival = (int8_t)GT4_U8(obj + 0x51);
+            int t18 = (int)GT4_U16(obj + 0x18);
+            /* The phantom driver model reads the bridge's rival, not the
+               post-step 0x51 (the conductor's own nearby rewrites that). */
+            int cap = k && i < r->phantom_count ? r->phantom_rival_valid[i] : rival != -1;
+            int lane = t18 > 0;
+            if (!(t18 < 0x78))
+                cap = 0;
+            fprintf(stderr,
+                    "traffic f=%u kind=%s i=%d car=%08x g43=%d w44=%.3f "
+                    "s49=%d s4a=%d s4b=%d s4c=%d l1c=%u l1d=%u l1e=%u "
+                    "r51=%d rspd=%.2f t18=%d spd=%.2f dist=%.1f cap=%d lane=%d overlap=%d\n",
+                    r->frames, k ? "phantom" : "official", i, car,
+                    (int)(int8_t)GT4_U8(obj + 0x43), GT4_F32(obj + 0x44),
+                    (int)(int8_t)GT4_U8(obj + 0x49), (int)(int8_t)GT4_U8(obj + 0x4a),
+                    (int)(int8_t)GT4_U8(obj + 0x4b), (int)(int8_t)GT4_U8(obj + 0x4c),
+                    GT4_U8(obj + 0x1c), GT4_U8(obj + 0x1d), GT4_U8(obj + 0x1e), rival,
+                    traffic_rival_speed(r, car, k, i), t18, GT4_F32(car + CAR_SPEED),
+                    GT4_F32(car + CAR_FIELD_COURSE_DISTANCE), cap, lane, cap && lane);
+        }
+    }
+}
+
 int gt4_race_run_frame(gt4_race_run *r)
 {
 #ifndef MOON_LEGACY_RECORDING
@@ -3421,6 +3476,7 @@ int gt4_race_run_frame(gt4_race_run *r)
         phantom_profile_dump(r);
     if (getenv("MOON_PHANTOM_SIDE_TRACE") && r->frames >= 120 && r->frames <= 1200)
         phantom_side_trace(r);
+    phantom_traffic_dump(r);
     /* 0033C538: prop manager runs after 00389990 world simulation. */
     gt4_course_objects_step(r->objects, r->cond, dt);
     r->frames++;
