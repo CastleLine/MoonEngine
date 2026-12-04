@@ -2329,6 +2329,8 @@ static int phantom_contact_pair(gt4_race_run *r, uint32_t ca, uint32_t cb, int i
 {
     if (GT4_U8(ca + CAR_5B6) || GT4_U8(cb + CAR_5B6))
         return 0;
+    float course_a0 = GT4_F32(ca + CAR_FIELD_COURSE_DISTANCE);
+    float course_b0 = GT4_F32(cb + CAR_FIELD_COURSE_DISTANCE);
     float dx = GT4_F32(cb + CAR_POSITION) - GT4_F32(ca + CAR_POSITION);
     float dy = GT4_F32(cb + CAR_POSITION + 4) - GT4_F32(ca + CAR_POSITION + 4);
     float dz = GT4_F32(cb + CAR_POSITION + 8) - GT4_F32(ca + CAR_POSITION + 8);
@@ -2405,21 +2407,22 @@ static int phantom_contact_pair(gt4_race_run *r, uint32_t ca, uint32_t cb, int i
         contact_body_speed(ca, vox, voy);
         contact_body_speed(cb, vpx, vpy);
     }
-    float dist = 0;
-    gt4_session(GT4_U32(ca + CAR_SESSION), 0x108, ca, 0, 0, 0, 0, &dist);
-    GT4_F32(ca + CAR_FIELD_COURSE_DISTANCE) = dist;
-    gt4_session(GT4_U32(cb + CAR_SESSION), 0x108, cb, 0, 0, 0, 0, &dist);
-    GT4_F32(cb + CAR_FIELD_COURSE_DISTANCE) = dist;
-    if (getenv("MOON_PHANTOM_CONTACT_TRACE"))
+    if (getenv("MOON_PHANTOM_CONTACT_TRACE")) {
+        float q108_a = 0, q108_b = 0;
+        gt4_session(GT4_U32(ca + CAR_SESSION), 0x108, ca, 0, 0, 0, 0, &q108_a);
+        gt4_session(GT4_U32(cb + CAR_SESSION), 0x108, cb, 0, 0, 0, 0, &q108_b);
         fprintf(stderr,
                 "phantom contact: pair=%s a=%d b=%d before=(%.3f,%.3f,%.3f)/(%.3f,%.3f,%.3f) "
-                "after=(%.3f,%.3f,%.3f)/(%.3f,%.3f,%.3f) dist=%.3f radii=%.3f+%.3f "
-                "vrel=%.3f impulse=%.3f e=%.3f\n",
+                "after=(%.3f,%.3f,%.3f)/(%.3f,%.3f,%.3f) sep=%.3f radii=%.3f+%.3f "
+                "vrel=%.3f impulse=%.3f e=%.3f "
+                "course_a=(%.3f->%.3f) course_b=(%.3f->%.3f) q108_a=%.3f q108_b=%.3f\n",
                 kind, ia, ib, ob[0], ob[1], ob[2], pb[0], pb[1], pb[2],
                 GT4_F32(ca + CAR_POSITION), GT4_F32(ca + CAR_POSITION + 4),
                 GT4_F32(ca + CAR_POSITION + 8), GT4_F32(cb + CAR_POSITION),
                 GT4_F32(cb + CAR_POSITION + 4), GT4_F32(cb + CAR_POSITION + 8), d, ra, rb,
-                vrel, impulse, e);
+                vrel, impulse, e, course_a0, GT4_F32(ca + CAR_FIELD_COURSE_DISTANCE), course_b0,
+                GT4_F32(cb + CAR_FIELD_COURSE_DISTANCE), q108_a, q108_b);
+    }
     return 1;
 }
 
