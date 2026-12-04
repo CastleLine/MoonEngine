@@ -848,6 +848,10 @@ static void switch_to(gt4_vol *vol, menu **cache, menu **mn, int *proj, char *ne
     char *requested_root = strchr(next, ':');
     if (requested_root)
         *requested_root++ = 0;
+    if (*proj == 1 && !requested_root && !strcmp(next, "boot")) {
+        next = "arcade";
+        fprintf(stderr, "gtmode: exit -> arcade (opening already played, no replay)\n");
+    }
     for (int i = 0; i < NPROJECTS; i++)
         if (!strcmp(next, projects[i])) {
             if (getenv("MOON_MENU_TRACE"))
