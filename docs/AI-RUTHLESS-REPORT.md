@@ -150,9 +150,9 @@ opponent label before the descriptor is composed (`/tmp/one_make30.log`).
 
 ### Log layout
 
-CALC is split into two rows under one 288 px panel (longest measured lines
-48 and 63 chars); ACT starts at x=300 in a 336 px panel (longest 47 chars).
-Screenshots: `/tmp/layout_640.png`, `/tmp/layout_960.png`.
+CALC is two rows per entry under one 288 px panel; ACT is stacked below it
+at x=6, y=64+156+8, width 288. Longest measured strings: CALC row 1 48 chars,
+row 2 47 chars, ACT 47 chars. Screenshot: `/tmp/layout_stack_960.png`.
 
 ## 6. Gate table
 

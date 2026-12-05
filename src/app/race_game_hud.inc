@@ -402,6 +402,9 @@ static void lab_act_from_aware(race_game *g)
     }
 }
 
+/* The CALC panel: five entries, two rows each, at the existing line height. */
+#define LAB_CALC_PANEL_H (5.f * 2.f * 15.f + 6.f)
+
 /* --ai-lab's CALC log: the arithmetic in front of the reader, one line per
    decision frame, newest at the bottom, no prose. */
 static void draw_lab_calc(race_game *g, double dt)
@@ -441,16 +444,15 @@ static void draw_lab_calc(race_game *g, double dt)
                  "grip=%.2f R=%.0f v=sqrt(ugR)=%.1fm/s brake_at=%.0fm", mu, radius, v,
                  brake_at);
         snprintf(line2, sizeof line2,
-                 "ttc=%.1fs gap=%.1fm L=%.1f R=%.1f pred=%.1fs pgap=%.1fm app=%.2fm", ttc,
-                 gap, c->clear_l, c->clear_r, c->pred_horizon, c->pred_gap,
-                 c->applied_lateral);
+                 "ttc=%.0fs gap=%.0f L=%.1f R=%.1f p=%.1fs pg=%.0f ap=%.1f", ttc, gap,
+                 c->clear_l, c->clear_r, c->pred_horizon, c->pred_gap, c->applied_lateral);
         snprintf(text, sizeof text, "%s\n%s", line1, line2);
         lab_log_add(g, text);
     }
     x = 6.f;
     y0 = 64.f;
     if (g->lab_log_n > 0)
-        plat_draw_quad(NULL, x, y0, 288.f, 5.f * 2.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+        plat_draw_quad(NULL, x, y0, 288.f, LAB_CALC_PANEL_H, 0, 0, 1, 1, panel);
     for (int k = 0; k < g->lab_log_n; k++) {
         int i = (g->lab_log_head - g->lab_log_n + k + 5) % 5;
         uint8_t col[4] = {bright[0], bright[1], bright[2],
@@ -481,14 +483,14 @@ static void draw_lab_act(race_game *g, double dt)
 {
     static const uint8_t panel[4] = {0, 0, 0, 175};
     static const uint8_t bright[4] = {220, 236, 255, 255};
-    float x = 300.f, y0 = 64.f;
+    float x = 6.f, y0 = 64.f + LAB_CALC_PANEL_H + 8.f;
     if (!g || !g->ai_lab || !g->hud || g->split || !g->lab_act_on || g->lab_panel)
         return;
     for (int i = 0; i < 5; i++)
         if (g->lab_act[i].alpha > 0.f)
             g->lab_act[i].alpha = fmaxf(.45f, g->lab_act[i].alpha - (float)dt * .18f);
     if (g->lab_act_n > 0)
-        plat_draw_quad(NULL, x, y0, 336.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+        plat_draw_quad(NULL, x, y0, 288.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
     for (int k = 0; k < g->lab_act_n; k++) {
         int i = (g->lab_act_head - g->lab_act_n + k + 5) % 5;
         uint8_t col[4] = {bright[0], bright[1], bright[2],
