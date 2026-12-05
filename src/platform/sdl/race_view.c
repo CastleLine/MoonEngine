@@ -48,6 +48,8 @@
 #define H 448
 
 #define OPPONENTS MOON_MAX_OPPONENTS
+#define TRAIL_POINTS 600 /* --ai-lab: the last 600 sampled poses */
+#define TRAIL_TRIS (TRAIL_POINTS * 2)
 static int phantom_draws, car_draws, car_count;
 int race_view_phantom_draws(void) { return phantom_draws; }
 int race_view_car_draws(void) { return car_draws; }
@@ -223,6 +225,12 @@ struct race_view {
     int assist_speed_set;
     uint32_t assist_lines;         /* the guest's lines object (car+0xEC) */
     int assist_index;              /* the line the car is running (car+0x1C) */
+    /* --ai-lab breadcrumb: a ring of the player's sampled ground poses. */
+    int crumb_on, crumb_head, crumb_count;
+    int crumb_from_pose;
+    float crumb_pos[TRAIL_POINTS][3];
+    gt4_model *trail_model;
+    r3d_mesh *trail_mesh;
 
     float photo_jitter[2];
     int screen_reflect;
@@ -1139,12 +1147,176 @@ static void assist_line_free(race_view *v)
     v->assist_speed_set = 0;
 }
 
+/* --ai-lab: one fixed mesh for the whole trail. The model's triangle count
+   never changes; each frame only positions and alphas are written back. */
+static int trail_mesh_new(race_view *v)
+{
+    gt4_model *m;
+    if (!v || v->trail_mesh)
+        return v && v->trail_mesh != NULL;
+    m = calloc(1, sizeof *m);
+    if (!m)
+        return 0;
+    m->count = m->capacity = TRAIL_TRIS;
+    m->triangles = calloc((size_t)m->count, sizeof *m->triangles);
+    if (!m->triangles) {
+        free(m);
+        return 0;
+    }
+    for (int i = 0; i < m->count; i++) {
+        gt4_triangle *t = &m->triangles[i];
+        t->texture = -1;
+        t->blend_enabled = 1;
+        t->state.color_mask = 0xff000000;
+        t->state.blend = 68; /* SRC_ALPHA / ONE_MINUS_SRC_ALPHA */
+        t->state.alpha_test = 1;
+        t->state.alpha_func = 1;
+        t->state.alpha_ref = 32;
+        t->state.depth_test = 1;
+        t->state.depth_write = 0;
+        t->state.depth_func = 3; /* LEQUAL */
+        t->state.cull = 0;
+        for (int k = 0; k < 3; k++) {
+            t->v[k].rgb[0] = .35f;
+            t->v[k].rgb[1] = 1.f;
+            t->v[k].rgb[2] = .70f;
+            t->v[k].normal[1] = 1.f;
+            t->v[k].alpha = 0.f;
+        }
+    }
+    v->trail_mesh = r3d_mesh_create(m);
+    if (!v->trail_mesh) {
+        free(m->triangles);
+        free(m);
+        return 0;
+    }
+    v->trail_model = m;
+    return 1;
+}
+
+static void trail_free(race_view *v)
+{
+    if (!v)
+        return;
+    r3d_mesh_destroy(v->trail_mesh);
+    v->trail_mesh = NULL;
+    if (v->trail_model) {
+        free(v->trail_model->triangles);
+        free(v->trail_model);
+        v->trail_model = NULL;
+    }
+    v->crumb_on = v->crumb_head = v->crumb_count = 0;
+}
+
+void race_view_set_breadcrumb(race_view *v, int on)
+{
+    if (!v)
+        return;
+    if (!on) {
+        v->crumb_on = 0;
+        v->crumb_head = v->crumb_count = 0;
+        return;
+    }
+    if (!trail_mesh_new(v))
+        return;
+    v->crumb_on = 1;
+    v->crumb_from_pose = 1;
+}
+
+void race_view_set_crumb_from_pose(race_view *v, int on)
+{
+    if (v)
+        v->crumb_from_pose = on != 0;
+}
+
+void race_view_add_breadcrumb(race_view *v, const float pos[3])
+{
+    if (!v || !pos || !v->crumb_on)
+        return;
+    memcpy(v->crumb_pos[v->crumb_head], pos, 3 * sizeof(float));
+    v->crumb_head = (v->crumb_head + 1) % TRAIL_POINTS;
+    if (v->crumb_count < TRAIL_POINTS)
+        v->crumb_count++;
+}
+
+/* Build the ribbon from the ring, oldest first, alpha rising to the head. */
+static void trail_draw(race_view *v, const r3d_view *world)
+{
+    if (!v || !v->trail_mesh || !v->trail_model || v->crumb_count < 2)
+        return;
+    gt4_model *m = v->trail_model;
+    int n = v->crumb_count, used = 0;
+    float half = .12f;
+    for (int s = 0; s + 1 < n; s++) {
+        int i0 = (v->crumb_head - n + s + TRAIL_POINTS) % TRAIL_POINTS;
+        int i1 = (i0 + 1) % TRAIL_POINTS;
+        const float *p0 = v->crumb_pos[i0], *p1 = v->crumb_pos[i1];
+        float dx = p1[0] - p0[0], dz = p1[2] - p0[2];
+        float len = sqrtf(dx * dx + dz * dz);
+        float rx, rz, a0, a1;
+        if (len < 1e-4f)
+            continue;
+        rx = dz / len * half;
+        rz = -dx / len * half;
+        a0 = .06f + .62f * (float)s / (float)(n - 1);
+        a1 = .06f + .62f * (float)(s + 1) / (float)(n - 1);
+        {
+            float l0[3] = {p0[0] - rx, p0[1] + .30f, p0[2] - rz};
+            float r0[3] = {p0[0] + rx, p0[1] + .30f, p0[2] + rz};
+            float l1[3] = {p1[0] - rx, p1[1] + .30f, p1[2] - rz};
+            float r1[3] = {p1[0] + rx, p1[1] + .30f, p1[2] + rz};
+            gt4_triangle *t = &m->triangles[used * 2];
+            memcpy(t->v[0].p, l0, sizeof l0);
+            t->v[0].alpha = a0;
+            memcpy(t->v[1].p, r0, sizeof r0);
+            t->v[1].alpha = a0;
+            memcpy(t->v[2].p, r1, sizeof r1);
+            t->v[2].alpha = a1;
+            t = &m->triangles[used * 2 + 1];
+            memcpy(t->v[0].p, l0, sizeof l0);
+            t->v[0].alpha = a0;
+            memcpy(t->v[1].p, r1, sizeof r1);
+            t->v[1].alpha = a1;
+            memcpy(t->v[2].p, l1, sizeof l1);
+            t->v[2].alpha = a1;
+            used++;
+        }
+    }
+    for (int i = used * 2; i < m->count; i++)
+        for (int k = 0; k < 3; k++) {
+            memset(m->triangles[i].v[k].p, 0, sizeof m->triangles[i].v[k].p);
+            m->triangles[i].v[k].alpha = 0.f;
+        }
+    {
+        static int logged;
+        if (used && !logged) {
+            logged = 1;
+            fprintf(stderr, "ai lab: breadcrumb %d points, %d segments\n", n, used);
+        }
+    }
+    {
+        int ok = used ? r3d_mesh_update_colours(v->trail_mesh, m) : 0;
+        if (ok)
+            r3d_mesh_update_bounds(v->trail_mesh, m);
+        if (!ok)
+            return;
+    }
+    {
+        r3d_view line = *world;
+        line.unlit = 1;
+        line.color_scale = 0;
+        line.model_list = NULL;
+        r3d_draw(v->trail_mesh, &line);
+    }
+}
+
 void race_view_close(race_view *v)
 {
     if (!v)
         return;
     best_line_free(v);
     assist_line_free(v);
+    trail_free(v);
     if (v->worker) {
         SDL_WaitThread(v->worker, NULL);
         free_asset(v->pending);
@@ -1732,6 +1904,33 @@ int race_view_get_camera(const race_view *v, float eye[3], float rows[9], float 
     return 1;
 }
 
+/* The same projection the scene's vertex shader applies, in the display's
+   own 640x448 units. The camera rows are the game's axes, looking down -z. */
+int race_view_world_to_screen(const race_view *v, const float p[3], float *x, float *y,
+                              float *depth)
+{
+    float d[3], cx, cy, cz, fx, fy, z;
+    if (!v || !v->cam_on || !p || !x || !y)
+        return 0;
+    d[0] = p[0] - v->cam_eye[0];
+    d[1] = p[1] - v->cam_eye[1];
+    d[2] = p[2] - v->cam_eye[2];
+    cx = d[0] * v->cam_rows[0] + d[1] * v->cam_rows[1] + d[2] * v->cam_rows[2];
+    cy = d[0] * v->cam_rows[3] + d[1] * v->cam_rows[4] + d[2] * v->cam_rows[5];
+    cz = d[0] * v->cam_rows[6] + d[1] * v->cam_rows[7] + d[2] * v->cam_rows[8];
+    z = -cz;
+    if (!(z > .5f) || !isfinite(z))
+        return 0;
+    /* world.focal = cam_sx * (448 * 4/3) / 2; world.focal_y = cam_sy * 224 */
+    fx = v->cam_sx * (448.f * 4.f / 3.f) / 2.f / 320.f * video_projection_x();
+    fy = v->cam_sy;
+    *x = 320.f + cx * fx / z * 320.f;
+    *y = 224.f - cy * fy / z * 224.f;
+    if (depth)
+        *depth = z;
+    return 1;
+}
+
 void race_view_set_shadow(race_view *v, int entry, const float pos[3], const float rot[9],
                           float sun, float level)
 {
@@ -1755,6 +1954,12 @@ void race_view_set_pose(race_view *v, const float pos[3], const float rot[9])
     if (pos) {
         memcpy(v->pose_pos, pos, sizeof v->pose_pos);
         memcpy(v->pose_rot, rot, sizeof v->pose_rot);
+        if (v->crumb_on && v->crumb_from_pose) {
+            memcpy(v->crumb_pos[v->crumb_head], pos, 3 * sizeof(float));
+            v->crumb_head = (v->crumb_head + 1) % TRAIL_POINTS;
+            if (v->crumb_count < TRAIL_POINTS)
+                v->crumb_count++;
+        }
     }
 }
 
@@ -3276,6 +3481,7 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
         line.model_list = NULL;
         r3d_draw(v->best_line_mesh ? v->best_line_mesh : v->assist_mesh, &line);
     }
+    trail_draw(v, &world);
     /* 003E5338 / 003E4A28: paired shadow and normal GDGT models in the object frame,
        Env0 lighting from the original per-object RNW4 light bytes.
        Geometry/textures stay resident; each draw changes only its pose. */

@@ -45,6 +45,7 @@ int main(int argc, char **argv)
         d.car[i] = slow;
     d.car[5] = fast; /* the official the phantoms clone */
     d.field_size = 12;
+    d.ai_difficulty = 2; /* phantoms need a non-vanilla field (engine rule) */
     for (int i = 0; i < 6; i++)
         d.phantom_car[i] = fast;
 

@@ -176,6 +176,9 @@ int r3d_mesh_update_positions(r3d_mesh *mesh, const float (*positions)[3], unsig
 /* Re-upload a rigid mesh's vertex colours from `model` (the same triangles
    it was created from), for ribbons whose shading changes per frame. */
 int r3d_mesh_update_colours(r3d_mesh *mesh, const gt4_model *model);
+/* Recompute every group's bounds from the model's current vertex positions,
+   after a mesh whose geometry moves per frame has been re-uploaded. */
+void r3d_mesh_update_bounds(r3d_mesh *mesh, const gt4_model *model);
 /* ModelFace's authored light; separate from the showroom/course lighting. */
 typedef struct {
     float direction[3], ambient[3], diffuse[3], specular[3];

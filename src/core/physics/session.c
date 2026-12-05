@@ -927,6 +927,16 @@ static void race_gaps(uint32_t self)
     }
 }
 
+/* --ai-lab: 1 makes every session finish path a no-op, so the lap counter
+   keeps rising past the course's own limit and no finish event, flag or
+   board is produced. A normal run opens with it cleared. */
+static int race_no_finish;
+
+void gt4_race_set_no_finish(int on)
+{
+    race_no_finish = on != 0;
+}
+
 /* func_00357B98: car idx finished lap `lap` at race time `time` (t: the
    extra word the lap code passes). The lap's race event (func_0035E550)
    and the finish event (func_0035DF80) are the presentation's, skipped
@@ -947,6 +957,8 @@ static void race_lap(uint32_t cond, uint32_t idx, uint32_t lap, uint32_t time, u
             60000u; /* func_0034C158, func_0034C140 */
     if (limit && !(time < limit) && GT4_U32(cond + CONDUCTOR_FIELD_POSITION_ORDER_U) == idx)
         done = 1;
+    if (race_no_finish)
+        done = 0; /* the lab's lap crossing never ends the car's race */
     if (done) {
         gt4_race_event(GT4_U32(cond), 5, idx, 2); /* func_0035DF80 */
         gt4_car_finish_drive(car_at(cond, idx), 3);
@@ -1096,6 +1108,8 @@ static uint32_t race_finish_line(uint32_t cond, uint32_t i, uint32_t lap, uint32
                                  uint32_t laptime)
 {
     uint32_t car;
+    if (race_no_finish)
+        return 0;
     if (GT4_U8(cond + CONDUCTOR_FIELD_START_KIND_U) != 1 &&
         GT4_U8(cond + CONDUCTOR_FIELD_RULE_KIND_U) != 2)
         return 0;

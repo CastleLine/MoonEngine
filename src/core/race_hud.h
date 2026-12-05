@@ -80,6 +80,9 @@ void race_hud_close(race_hud *h);
 /* One frame of the display over the race view (dt seconds). Leaves the
    2D view at 640x448. */
 void race_hud_draw(race_hud *h, const race_hud_state *s, float dt);
+/* --ai-lab: the position indicator alone (no timer, laps, map, meters,
+   signals or messages). The normal race never calls this. */
+void race_hud_draw_position(race_hud *h, const race_hud_state *s);
 /* Native text with one of the display's faces (for the extended result
    board). flags: 0 left/baseline, 2 right, 3 centred; 4 top, 0xC middle. */
 int race_hud_text(race_hud *h, const char *spec, float x, float y, int flags, const uint8_t color[4],

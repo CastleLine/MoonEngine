@@ -54,12 +54,22 @@
 #define PHANTOM_RACE 0x01d21000u
 #define PHANTOM_ENTRIES 0x01d22000u
 #define PHANTOM_ENTRY_BASE 0x01d23000u
-#define PHANTOM_WORLD 0x01d40000u
-#define PHANTOM_SCRATCH 0x01e30000u
+/* MOON_MAX_PHANTOMS entry records are 0x35e0 each: 94 of them end at
+   0x01e5f8c0, so the world and scratch blocks sit above that, not at the
+   old 0x1d40000/0x1e30000 (which overlapped slots past the eighth). */
+#define PHANTOM_WORLD 0x01e60000u
+#define PHANTOM_SCRATCH 0x01e70000u
 #define PHANTOM_COND_SIZE 0x10144u
 #define PHANTOM_WORLD_SIZE 0xf000u
 #define PHANTOM_ENTRY_SIZE 0x35e0u
 #define PHANTOM_RACE_SIZE 0x200u
+_Static_assert(PHANTOM_ENTRY_BASE + (uint32_t)MOON_MAX_PHANTOMS * PHANTOM_ENTRY_SIZE <
+                   PHANTOM_WORLD,
+               "phantom entry records must not reach the phantom world block");
+_Static_assert(PHANTOM_WORLD + PHANTOM_WORLD_SIZE <= PHANTOM_SCRATCH,
+               "phantom world block must not reach the phantom scratch block");
+_Static_assert(PHANTOM_SCRATCH + 0x10000u <= RAM_SIZE,
+               "phantom scratch block must fit in guest RAM");
 
 #define RACE_VT 0x00679ce8u
 #define TT_VT 0x00685890u        /* the Time Trial's session: DynamicsConductorFreeRun (003F54E0) */
@@ -168,7 +178,21 @@ struct gt4_race_run {
     int phantom_rival_valid[MOON_MAX_PHANTOMS];
     int phantom_src[MOON_MAX_PHANTOMS];
     int phantom_line_copied;
+    int phantom_refused; /* VANILLA + phantoms: the field was cut to officials */
     int legacy_recording;
+    /* AI difficulty layer: 0 vanilla (no writes), 1..3 the scaled profile.
+       ai_diff_base keeps each AI slot's vanilla values so a re-apply after
+       a reset cannot compound the factors. */
+    int ai_difficulty;
+    int ai_hero_difficulty; /* --ai-lab-hero: car 0's own profile mode, 0 vanilla */
+    int ai_lab_drive;       /* --ai-lab: car 0 runs the officials' model, not the pad */
+    /* --ai-lab: the race has no finish. The session's finish line is
+       ignored, so the lap counter passes the course's configured count;
+       the count is kept for the evidence log. */
+    uint32_t ai_lab_orig_laps;
+    int ai_lab_no_finish;
+    int ai_diff_base_set[MOON_MAX_CARS];
+    float ai_diff_base[MOON_MAX_CARS][5];
     unsigned frames;                /* display time since the start event, at 60 Hz */
     int aspec_points;               /* func_003C0FF8, computed after the entries start */
     float height[MOON_CONDUCTOR_CARS], travel0[MOON_CONDUCTOR_CARS][4]; /* at the start */
@@ -798,6 +822,7 @@ void gt4_race_restore_entry(uint32_t entry, const uint8_t *record)
 
 gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *msg, size_t len)
 {
+    gt4_race_set_no_finish(0); /* a normal run never inherits the lab's gate */
 #ifndef MOON_LEGACY_RECORDING
     /* Native GT4R v1 predates the EE arithmetic correction. Keep its old
        commands reproducible; live races and original files share the solver. */
@@ -848,6 +873,15 @@ gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *
     r->phantom_line = r->phantom_line2 = -1;
     r->cars = d->cars;
     r->field_size = d->field_size ? d->field_size : d->cars;
+    r->ai_difficulty = d->ai_difficulty >= 0 && d->ai_difficulty <= 4 ? d->ai_difficulty : 0;
+    /* Engine rule, at field composition and before any phantom is created:
+       VANILLA means GT4 untouched, and an official that sees one of our
+       phantoms would no longer drive as shipped. */
+    if (r->ai_difficulty == 0 && r->field_size > r->cars) {
+        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
+        r->field_size = r->cars;
+        r->phantom_refused = 1;
+    }
     r->phantom_count = r->field_size - d->cars;
     if (r->phantom_count > MOON_MAX_PHANTOMS) {
         snprintf(msg, len,
@@ -1388,6 +1422,117 @@ unsigned gt4_race_run_frames(const gt4_race_run *r)
 {
     return r ? (unsigned)r->frames : 0;
 }
+
+/* AI difficulty, the five profile fields measured in
+   docs/AI-DIFFICULTY-RESEARCH.md: +0x6c throttle ceiling, +0x00 brake
+   trim, +0x60 steer rate, +0x0c steer gain, +0x04 corner speed. */
+enum { AI_DIFF_FIELDS = 5 };
+static const uint32_t ai_diff_offset[AI_DIFF_FIELDS] = {0x6c, 0x00, 0x60, 0x0c, 0x04};
+static const float ai_diff_mul[4][AI_DIFF_FIELDS] = {
+    {0.86f, 0.90f, 0.65f, 0.85f, 0.96f}, /* EASY */
+    {0.97f, 1.02f, 0.88f, 0.95f, 1.00f}, /* MEDIUM */
+    {1.00f, 1.12f, 1.15f, 1.10f, 1.03f}, /* HARD */
+    /* RUTHLESS: HARD plus the whole awareness/overtake/defence row set.
+       The profile writes stay the five measured fields. */
+    {1.02f, 1.16f, 1.22f, 1.14f, 1.05f}, /* RUTHLESS */
+};
+static const char *const ai_diff_name[5] = {"VANILLA", "EASY", "MEDIUM", "HARD", "RUTHLESS"};
+
+int gt4_race_run_ai_difficulty(const gt4_race_run *r)
+{
+    return r ? r->ai_difficulty : 0;
+}
+
+/* One car's profile with the given mode. The field's caller skips slot 0 of
+   the official conductor; --ai-lab-hero calls it for slot 0 only. Writes only
+   when a value actually differs. */
+static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
+{
+    uint32_t sess = GT4_U32(car + CAR_SESSION);
+    int player = (int)GT4_U8(car + CAR_PLAYER);
+    uint32_t prof = sess ? GT4_U32(sess + 0x10024u + (uint32_t)player * 4u) : 0;
+    const float *m = ai_diff_mul[mode - 1];
+    int changed = 0;
+    if (!prof || id < 0 || id >= MOON_MAX_CARS)
+        return;
+    if (!r->ai_diff_base_set[id]) {
+        for (int k = 0; k < AI_DIFF_FIELDS; k++)
+            r->ai_diff_base[id][k] = GT4_F32(prof + ai_diff_offset[k]);
+        r->ai_diff_base_set[id] = 1;
+    }
+    for (int k = 0; k < AI_DIFF_FIELDS; k++) {
+        float want = r->ai_diff_base[id][k] * m[k];
+        float now = GT4_F32(prof + ai_diff_offset[k]);
+        if (!(fabsf(now - want) <= 1e-6f * (1.0f + fabsf(want)))) {
+            GT4_F32(prof + ai_diff_offset[k]) = want;
+            changed = 1;
+        }
+    }
+    if (changed)
+        fprintf(stderr, "ai diff: car=%d mode=%s\n", id, ai_diff_name[mode]);
+}
+
+static void ai_diff_apply(gt4_race_run *r)
+{
+    if (!r || (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0))
+        return; /* vanilla: zero writes, no snapshot */
+    if (r->ai_hero_difficulty > 0)
+        ai_diff_car(r, 0, r->cond + CONDUCTOR_FIELD_CARS_U, r->ai_hero_difficulty);
+    if (r->ai_difficulty > 0) {
+        for (int i = 1; i < r->cars; i++)
+            ai_diff_car(r, i, r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE,
+                        r->ai_difficulty);
+        if (!r->native_phantoms)
+            for (int j = 0; j < r->phantom_count; j++)
+                ai_diff_car(r, r->cars + j, r->phantom_car[j], r->ai_difficulty);
+    }
+}
+
+void gt4_race_run_set_ai_difficulty(gt4_race_run *r, int mode)
+{
+    if (!r)
+        return;
+    if (mode < 0)
+        mode = 0;
+    else if (mode > 4)
+        mode = 4;
+    r->ai_difficulty = mode;
+    ai_diff_apply(r);
+}
+void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
+{
+    if (!r)
+        return;
+    if (mode < 0)
+        mode = 0;
+    else if (mode > 4)
+        mode = 4;
+    r->ai_hero_difficulty = mode;
+    ai_diff_apply(r);
+}
+void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on)
+{
+    uint32_t race;
+    if (!r)
+        return;
+    r->ai_lab_drive = on != 0;
+    race = GT4_U32(r->cond);
+    if (on) {
+        if (!r->ai_lab_no_finish && race)
+            r->ai_lab_orig_laps = GT4_U32(race);
+        r->ai_lab_no_finish = 1;
+        gt4_race_set_no_finish(1);
+        fprintf(stderr, "ai lab: finish line disabled (course laps=%u)\n",
+                r->ai_lab_orig_laps);
+    } else {
+        r->ai_lab_no_finish = 0;
+        gt4_race_set_no_finish(0);
+    }
+}
+uint32_t gt4_race_run_original_laps(const gt4_race_run *r)
+{
+    return r ? r->ai_lab_orig_laps : 0;
+}
 int gt4_race_run_field_size(const gt4_race_run *r)
 {
     return r ? r->field_size : 0;
@@ -1395,6 +1540,10 @@ int gt4_race_run_field_size(const gt4_race_run *r)
 int gt4_race_run_phantom_count(const gt4_race_run *r)
 {
     return r ? r->phantom_count : 0;
+}
+int gt4_race_run_phantoms_refused(const gt4_race_run *r)
+{
+    return r ? r->phantom_refused : 0;
 }
 uint32_t gt4_race_run_phantom_car(const gt4_race_run *r, int i)
 {
@@ -3227,6 +3376,11 @@ int gt4_race_run_frame(gt4_race_run *r)
     fenv_t env;
     if (!r)
         return 0;
+    { /* dev: hold the simulation at one exact frame for a pixel comparison */
+        const char *freeze = getenv("MOON_RACE_FREEZE_AT");
+        if (freeze && *freeze && r->frames >= (unsigned)strtoul(freeze, NULL, 10))
+            return 1;
+    }
     fegetenv(&env);
     gt4_phys_fpu_enter();
     /* 00389990 +80..90 -> 003C04E8: transition tick before race step. */
@@ -3240,6 +3394,21 @@ int gt4_race_run_frame(gt4_race_run *r)
     if (r->frames == 120 && getenv("MOON_PHANTOM_PROFILE_TRACE"))
         phantom_settings_dump("pre-official");
     gt4_race_before_step(RACE);
+    if (r->ai_lab_drive && r->cars > 0) {
+        /* --ai-lab: slot 0 is the player's entry, built with the player's
+           control mode. The model only drives (target, pedals, brake) when
+           that byte is an AI mode, so give it the officials' own mode; the
+           host controller is skipped for this car in race_game.c. */
+        uint32_t c0 = r->cond + CONDUCTOR_FIELD_CARS_U;
+        uint8_t mode = r->cars > 1
+                           ? GT4_U8(r->cond + CONDUCTOR_FIELD_CARS_U + CAR_SIZE +
+                                    CAR_FIELD_DRIVING_CONTROL_MODE)
+                           : 2;
+        if (!mode)
+            mode = 2;
+        if (GT4_U8(c0 + CAR_FIELD_DRIVING_CONTROL_MODE) != mode)
+            GT4_U8(c0 + CAR_FIELD_DRIVING_CONTROL_MODE) = mode;
+    }
     if (r->cars == 2 && GT4_U32(r->cond + CONDUCTOR_FIELD_SESSION_VTABLE) == TT_VT) {
         /* the Time Trial: the ghost's controller around the caller's */
         r->outer = gt4_phys_pad;
@@ -3479,6 +3648,7 @@ int gt4_race_run_frame(gt4_race_run *r)
     phantom_traffic_dump(r);
     /* 0033C538: prop manager runs after 00389990 world simulation. */
     gt4_course_objects_step(r->objects, r->cond, dt);
+    ai_diff_apply(r); /* re-apply after a pit exit, respawn or race restart */
     r->frames++;
     fesetenv(&env);
     return !missing;

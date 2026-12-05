@@ -71,13 +71,73 @@ static int arcade_ratings(void *context, const uint64_t *keys, int n, float *out
 
 #define STEP (1.0 / 60)
 
+/* --ai-lab's top view: the eye straight above the car, looking down world Y,
+   the car's nose up the screen. Height is edited with [ and ] in the lab. */
+#define AI_LAB_TOP_VIEW 3
+#define AI_LAB_TOP_HEIGHT_DEFAULT 45.f
+#define AI_LAB_TOP_HEIGHT_MIN 10.f
+#define AI_LAB_TOP_HEIGHT_MAX 200.f
+#define AI_LAB_TOP_HEIGHT_STEP 2.5f
+#define AI_LAB_TOP_WHEEL_STEP 5.f
+/* --ai-lab's free view: a detached eye flown with WASD/QE and the mouse. */
+#define AI_LAB_FREE_VIEW 2
+#define AI_LAB_FREE_SPEED_DEFAULT 10.f
+#define AI_LAB_FREE_SPEED_MIN 1.f
+#define AI_LAB_FREE_SPEED_MAX 200.f
+#define AI_LAB_FREE_PITCH_LIMIT (85.f * .017453292f)
+#define AI_LAB_FREE_YAW_PER_PIXEL .003f
+#define AI_LAB_FREE_PITCH_PER_PIXEL .003f
+
 /* race.field_size: the request the next menu race starts with; 0 (phantoms off, the
    default) keeps the cars the race was given, as the original. */
 static int field_size_request = 0;
+static int ai_lab_request = 0;
+/* --ai-lab-hero: car 0's own difficulty in the lab, -1 when not requested. */
+static int ai_hero_request = -1;
+/* --ai-lab: the field's difficulty chosen in the lab menu, -1 keeps the
+   OPTIONS setting. Kept in memory so a panel apply never writes options. */
+static int ai_opponents_request = -1;
+/* --ai-lab-watch: the car the lab's HUD, camera and breadcrumb follow. */
+static int ai_watch_request = 0;
+/* --cam-top / --cam-top-fixed: the lab opens straight in the top camera. */
+static int ai_top_request = 0;      /* 0 off, 1 follow the car, 2 a fixed world point */
+static float ai_top_height_request = 45.f;
+static float ai_top_fx_request = 0.f, ai_top_fz_request = 0.f;
 
 void race_game_set_field_size(int n)
 {
     field_size_request = n;
+}
+void race_game_set_ai_lab(int on)
+{
+    ai_lab_request = on != 0;
+}
+int race_game_ai_lab_hero(void)
+{
+    return ai_hero_request;
+}
+
+void race_game_set_ai_lab_hero(int mode)
+{
+    ai_hero_request = mode >= 0 && mode < 4 ? mode : -1;
+}
+void race_game_set_ai_lab_watch(int car)
+{
+    ai_watch_request = car >= 0 ? car : 0;
+}
+void race_game_set_ai_cam_top(float height)
+{
+    ai_lab_request = 1;
+    ai_top_request = 1;
+    ai_top_height_request = height;
+}
+void race_game_set_ai_cam_top_fixed(float x, float z, float height)
+{
+    ai_lab_request = 1;
+    ai_top_request = 2;
+    ai_top_fx_request = x;
+    ai_top_fz_request = z;
+    ai_top_height_request = height;
 }
 
 struct race_game {
@@ -137,6 +197,53 @@ struct race_game {
     int assist_kmh_set;
     int camera; /* the view (the car model's camera point): 1 behind the car (the start's), 0 on it, 6 the roof */
     int view_held;
+    /* --ai-lab: the debug panel, the breadcrumb and the F5 view cycle. */
+    int ai_lab, ai_difficulty, ai_lab_view;
+    /* the car the lab's HUD, camera and breadcrumb follow (default 0) */
+    int ai_lab_watch;
+    /* --ai-lab's menu: the selected entry, and the menus' own
+       COURSE.idi / GENERIC_CAR.idi labels it cycles. */
+    int lab_panel, lab_track, lab_car, lab_hero, lab_opponents;
+    /* MODE is the persisted whole-field mode; OPPONENTS/HERO can override.
+       AGGRESSION is E1 (0..3), PHANTOMS is 0..MOON_MAX_PHANTOMS, the two log
+       switches are the captain's. */
+    int lab_mode, lab_aggression, lab_phantoms, lab_calc_on, lab_act_on;
+    /* the panel's hover state and the drawn cursor, in the 640x448 canvas */
+    int lab_row, lab_button, lab_mouse_seen;
+    float lab_mouse_x, lab_mouse_y;
+    int lab_track_count, lab_car_count, lab_lists_loaded;
+    char(*lab_tracks)[64], (*lab_cars)[64];
+    /* --ai-lab's calculation log: the last five model readings, newest at
+       the bottom, each with its own fade. */
+    struct {
+        char text[128];
+        float alpha;
+    } lab_log[5];
+    int lab_log_n, lab_log_head, lab_log_src;
+    int lab_log_prev_line, lab_log_prev_lane, lab_log_prev_rival;
+    float lab_log_prev_target;
+    unsigned lab_log_frame, lab_log_second;
+    int lab_lane_on;
+    /* --ai-lab's ACT log: what the field decided, newest at the bottom. */
+    struct {
+        char text[128];
+        float alpha;
+    } lab_act[5];
+    int lab_act_n, lab_act_head;
+    int lab_ai_prev_decision[MOON_MAX_CARS];
+    int lab_ai_prev_target[MOON_MAX_CARS];
+    /* contact measurement: frames with a pair within 0.5 m */
+    int lab_contact_frames, lab_contact_now;
+    int lab_act_count[6]; /* by decision kind */
+    /* --ai-lab's top view: straight down from this height, optionally over a
+       fixed world point instead of the driven car. */
+    float ai_top_height;
+    int ai_top_fixed;
+    float ai_top_fx, ai_top_fz;
+    /* --ai-lab's free view: a detached eye flown with WASD/QE and the mouse.
+       Position only; the car, the AI and the physics are never touched. */
+    float ai_free_pos[3], ai_free_yaw, ai_free_pitch, ai_free_speed;
+    int ai_free_seeded, ai_free_moved;
     /* Right-mouse free look around the authored chase camera. */
     struct {
         int held;
@@ -283,6 +390,12 @@ struct race_game {
     /* the last race's lineup, for its replay */
     char last_course[32], last_car[96], last_others[MOON_MAX_CARS - 1][96];
     const char *last_other_ptr[MOON_MAX_CARS - 1];
+    /* the lab's apply copies the opponents here first, so start_impl never
+       writes last_others[i] from itself (the normal retry path does not). */
+    char lab_restart_others[MOON_MAX_CARS - 1][96];
+    /* --ai-lab: the CAR row applied to every slot (officials and phantoms),
+       empty until the panel's Enter. A normal race never reads it. */
+    char lab_uniform_car[96];
     int last_color, last_colors[MOON_MAX_CARS - 1], last_nothers, last_has_colors;
     int last_prepared;
     gt4_race_desc last_desc;
@@ -621,6 +734,16 @@ int race_game_elimination(const race_game *g)
     return g && g->run ? gt4_race_run_elimination(g->run) : 0;
 }
 
+int race_game_ai_lab_panel_open(const race_game *g)
+{
+    return g && g->ai_lab && g->lab_panel ? 1 : 0;
+}
+
+unsigned race_game_frames(const race_game *g)
+{
+    return g && g->run ? gt4_race_run_frames(g->run) : 0;
+}
+
 int race_game_elimination_thunder(const race_game *g)
 {
     return g ? g->elim_thunder : 0;
@@ -651,8 +774,13 @@ int race_game_player_fail_lap(const race_game *g)
 
 
 
-static float speed_lens_scale(int view)
+static float speed_lens_scale(const race_game *g, int view)
 {
+    /* --ai-lab: the captain's lab is a wired-in debug view; the speed lens
+       is part of the sense-of-speed package and must read the slowest
+       state here. Gated on the lab flag, so a normal race is untouched. */
+    if (g && g->ai_lab)
+        return 1.f;
     if (view != 1 || !video_settings_speed_fov())
         return 1.f;
     float deg = (float)video_settings_speed_fov_degrees() * video_settings_speed_level();
@@ -763,7 +891,8 @@ static void free_look_apply(race_game *g, int view, float eye[3], float rows[9],
     if (!g)
         return;
     int can = view == 1 && g->ready && !g->replaying && !g->split && !g->cinema.on &&
-              !g->start_cam_on && !g->tv_on && !g->inspect_on && !race_game_is_paused(g);
+              !g->start_cam_on && !g->tv_on && !g->inspect_on && !g->lab_panel &&
+              !race_game_is_paused(g);
     if (!can) {
         if (g->free_look.held) {
             g->free_look.held = 0;
@@ -864,6 +993,13 @@ static int host_read(void *u, uint32_t car, uint8_t *cmd, const uint8_t *ev)
     (void)u;
     if (car != player && (!g || !g->split || car != player_2p))
         return 0;
+    /* --ai-lab: car 0 is driven by the model; the harness input must not
+       reach it. Feed a neutral pad so the game never takes the host
+       controller path (which needs the original read in headless builds). */
+    if (g && g->ai_lab && car == player) {
+        memset(cmd, 0, 0x20);
+        return 1;
+    }
     const race_command *input = car == player ? &command : &command_2p;
     if (g && g->license_menu_playing) {
         if (g->license_menu_at < g->license_menu_steps)
@@ -982,6 +1118,21 @@ race_game *race_game_open(const char *disc)
     g->unit = 1;       /* the option unit_velocity's default (MPH) */
     g->power_unit = 1; /* unit_power: HP */
     g->camera = 1;
+    g->ai_lab = ai_lab_request;
+    g->lab_calc_on = g->lab_act_on = 1;
+    video_set_speed_lab(g->ai_lab);
+    g->ai_lab_view = ai_top_request ? 3 : 0;
+    g->ai_lab_watch = ai_watch_request;
+    g->ai_top_height = ai_top_height_request;
+    if (g->ai_top_height < AI_LAB_TOP_HEIGHT_MIN)
+        g->ai_top_height = AI_LAB_TOP_HEIGHT_MIN;
+    if (g->ai_top_height > AI_LAB_TOP_HEIGHT_MAX)
+        g->ai_top_height = AI_LAB_TOP_HEIGHT_MAX;
+    g->ai_top_fixed = ai_top_request == 2;
+    g->ai_top_fx = ai_top_fx_request;
+    g->ai_top_fz = ai_top_fz_request;
+    if (ai_top_request)
+        fprintf(stderr, "ai lab: top height=%g\n", g->ai_top_height);
     g->bgm_enabled = 1;
     g->pit_mode_allowed = 1;            /* 003BFB90 +50: race options +970 default. */
     g->bgm_volume = g->se_volume = 120; /* menu option defaults */
@@ -1153,6 +1304,8 @@ void race_game_stop(race_game *g)
         return;
     if (g->cinema.on)
         race_game_cinematic_toggle(g);
+    if (SDL_GetRelativeMouseMode())
+        SDL_SetRelativeMouseMode(SDL_FALSE); /* the free view leaves it on */
     plat_texture_destroy(g->cinema.sample);
     plat_texture_destroy(g->cinema.image);
     memset(&g->cinema, 0, sizeof g->cinema);
@@ -1296,7 +1449,152 @@ void race_game_close(race_game *g)
     free(g->log_b_points);
     plat_texture_destroy(g->license_screen);
     screen_setting_close(&g->screen_setting);
+    free(g->lab_tracks);
+    free(g->lab_cars);
     free(g);
+}
+
+/* --ai-lab's menu cycles the two original label tables the menus and
+   the race build already read: COURSE.idi and GENERIC_CAR.idi. Both are
+   copied once, so the disc buffer can be freed here. */
+static int lab_read_idi(gt4_vol *vol, const char *path, char (**out)[64], int *out_n)
+{
+    size_t n = 0, count;
+    uint8_t *bytes;
+    char(*labels)[64];
+    int k = 0;
+    if (!vol || !out || !out_n)
+        return 0;
+    bytes = gt4_vol_read(vol, path, &n);
+    count = gt4_specdb_idi_count(bytes, n);
+    labels = count ? calloc(count, sizeof *labels) : NULL;
+    for (size_t i = 0; labels && i < count; i++) {
+        const char *label = NULL;
+        uint32_t id = 0;
+        if (gt4_specdb_idi_at(bytes, n, i, &label, &id) && label && label[0] &&
+            strlen(label) < sizeof labels[0]) {
+            snprintf(labels[k], sizeof labels[0], "%s", label);
+            k++;
+        }
+    }
+    free(bytes);
+    *out = labels;
+    *out_n = k;
+    return k;
+}
+
+static int lab_label_index(char(*labels)[64], int count, const char *label)
+{
+    for (int i = 0; label && *label && i < count; i++)
+        if (!strcmp(labels[i], label))
+            return i;
+    return 0;
+}
+
+static void race_lab_lists_load(race_game *g)
+{
+    if (!g || g->lab_lists_loaded || !g->vol)
+        return;
+    g->lab_lists_loaded = 1;
+    lab_read_idi(g->vol, "/specdb/GT4_US2560/COURSE.idi", &g->lab_tracks,
+                 &g->lab_track_count);
+    lab_read_idi(g->vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &g->lab_cars,
+                 &g->lab_car_count);
+    fprintf(stderr, "ai lab: track list COURSE.idi = %d entries; car list GENERIC_CAR.idi = %d "
+                    "entries\n",
+            g->lab_track_count, g->lab_car_count);
+}
+
+/* Selection follows the race that was just built, and the calculation log
+   starts empty for it. */
+static void race_lab_sync(race_game *g, const char *course, const char *car)
+{
+    if (!g || !g->ai_lab)
+        return;
+    race_lab_lists_load(g);
+    g->lab_track = lab_label_index(g->lab_tracks, g->lab_track_count, course);
+    g->lab_car = lab_label_index(g->lab_cars, g->lab_car_count, car);
+    if (g->lab_track < 0 || g->lab_track >= g->lab_track_count)
+        g->lab_track = 0;
+    if (g->lab_car < 0 || g->lab_car >= g->lab_car_count)
+        g->lab_car = 0;
+    g->lab_mode = g->ai_difficulty >= 0 && g->ai_difficulty < 5 ? g->ai_difficulty : 0;
+    g->lab_hero = ai_hero_request >= 0 ? ai_hero_request : g->lab_mode;
+    g->lab_opponents = g->lab_mode;
+    g->lab_aggression = g->lab_mode > 0 ? g->lab_mode - 1 : 0;
+    if (g->lab_aggression < 0)
+        g->lab_aggression = 0;
+    if (g->lab_aggression > 3)
+        g->lab_aggression = 3;
+    g->lab_phantoms = gt4_race_run_phantom_count(g->run);
+    if (g->lab_phantoms < 0)
+        g->lab_phantoms = 0;
+    if (g->lab_phantoms > MOON_MAX_PHANTOMS)
+        g->lab_phantoms = MOON_MAX_PHANTOMS;
+    g->lab_log_n = g->lab_log_head = 0;
+    g->lab_log_src = -1;
+    g->lab_log_prev_line = g->lab_log_prev_lane = g->lab_log_prev_rival = -1;
+    g->lab_log_prev_target = -1.f;
+    g->lab_lane_on = 0;
+    g->lab_log_frame = 0;
+    g->lab_log_second = 0;
+    g->lab_act_n = g->lab_act_head = 0;
+    g->lab_contact_frames = 0;
+    memset(g->lab_act_count, 0, sizeof g->lab_act_count);
+    for (int i = 0; i < MOON_MAX_CARS; i++)
+        g->lab_ai_prev_decision[i] = g->lab_ai_prev_target[i] = -1;
+}
+
+/* Enter in the panel: the chosen entries become the next race, applied as
+   the pause menu's Retry is (the app owns the loading transition). */
+static int race_lab_apply(race_game *g, char *msg, size_t len)
+{
+    if (!g || !g->ai_lab)
+        return 0;
+    race_lab_lists_load(g);
+    if (g->lab_track_count > 0) {
+        g->lab_track = (g->lab_track % g->lab_track_count + g->lab_track_count) %
+                       g->lab_track_count;
+        snprintf(g->last_course, sizeof g->last_course, "%s", g->lab_tracks[g->lab_track]);
+    }
+    if (g->lab_car_count > 0) {
+        g->lab_car = (g->lab_car % g->lab_car_count + g->lab_car_count) % g->lab_car_count;
+        snprintf(g->last_car, sizeof g->last_car, "%s", g->lab_cars[g->lab_car]);
+    }
+    g->lab_mode = (g->lab_mode % 5 + 5) % 5;
+    g->lab_hero = (g->lab_hero % 5 + 5) % 5;
+    g->lab_opponents = (g->lab_opponents % 5 + 5) % 5;
+    g->lab_aggression = (g->lab_aggression % 4 + 4) % 4;
+    g->lab_phantoms = (g->lab_phantoms % (MOON_MAX_PHANTOMS + 1) + (MOON_MAX_PHANTOMS + 1)) %
+                      (MOON_MAX_PHANTOMS + 1);
+    /* VANILLA means GT4 untouched: the phantom row is forced to 0 before
+       the field is composed. The engine repeats this rule in the core. */
+    if (g->lab_opponents == 0 && g->lab_phantoms > 0) {
+        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
+        g->lab_phantoms = 0;
+    }
+    ai_hero_request = g->lab_hero;
+    ai_opponents_request = g->lab_opponents;
+    g->ai_difficulty = g->lab_opponents;
+    field_size_request = MOON_CONDUCTOR_CARS + g->lab_phantoms;
+    g->lab_panel = 0;
+    /* race_game_restart hands start_impl these same pointers; give it a
+       separate source so its last_others copy is not a self-copy. The lab's
+       CAR row is one-make: every official opponent becomes the chosen car,
+       and start_impl applies the same id to the phantom slots. */
+    snprintf(g->lab_uniform_car, sizeof g->lab_uniform_car, "%s", g->last_car);
+    for (int i = 0; i < g->last_nothers && i < MOON_MAX_CARS - 1; i++) {
+        snprintf(g->lab_restart_others[i], sizeof g->lab_restart_others[i], "%s",
+                 g->lab_uniform_car);
+        g->last_other_ptr[i] = g->lab_restart_others[i];
+    }
+    g->retry_requested = 1;
+    fprintf(stderr, "ai lab: apply track=%s car=%s mode=%d hero=%d opponents=%d aggression=%d phantoms=%d one-make=1\n",
+            g->last_course, g->last_car, g->lab_mode, g->lab_hero, g->lab_opponents,
+            g->lab_aggression, g->lab_phantoms);
+    (void)msg;
+    (void)len;
+    return 1;
 }
 
 #include "race_game_license.inc"
@@ -1568,6 +1866,10 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 snprintf(d.phantom_label[j], sizeof d.phantom_label[j], "%s", picked[j].car);
                 d.phantom_color[j] = picked[j].color;
             }
+            /* P5: cycle the opponent colour pool so every phantom slot has
+               its own visible identity, not a clone of its source entry. */
+            for (int j = 0; j < phantom_n; j++)
+                d.phantom_color[j] = (d.cars + j) % 12;
             {
                 /* Test-only: force one phantom into a named car, so a live
                    run can put it in the same model as an official. */
@@ -1583,6 +1885,71 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 }
             }
         }
+    }
+    /* A phantom body with no car id (a missing pick, or the test-only native
+       path) has no model and cannot be drawn. Give it a model from the same
+       pool the official cars use, so every phantom slot renders. */
+    for (int j = 0; j < phantom_n; j++) {
+        if (d.phantom_car[j]) {
+            /* the body has its model; only a missing display label needs work */
+            if (!d.phantom_label[j][0] && labels) {
+                const char *own = gt4_specdb_label_for_id(labels, n, d.phantom_car[j]);
+                if (own)
+                    snprintf(d.phantom_label[j], sizeof d.phantom_label[j], "%s", own);
+            }
+            continue;
+        }
+        {
+            int k = d.cars > 1 ? 1 + j % (d.cars - 1) : 0;
+            const char *lbl = labels ? gt4_specdb_label_for_id(labels, n, d.car[k]) : NULL;
+            if (!lbl || !*lbl)
+                continue;
+            d.phantom_car[j] = d.car[k];
+            snprintf(d.phantom_label[j], sizeof d.phantom_label[j], "%s", lbl);
+            d.phantom_color[j] = colors && k > 0 ? colors[k - 1] : 0;
+            fprintf(stderr,
+                    "phantom model fallback: slot=%d car=%s id=%08x (from official %d)\n",
+                    d.cars + j, lbl, d.phantom_car[j], k);
+        }
+    }
+    /* --ai-lab one-make: the CAR row applied in the panel's menu reaches every
+       slot, official and phantom, not only the hero. */
+    if (g->ai_lab && g->lab_uniform_car[0]) {
+        uint32_t one = 0;
+        if (labels && gt4_specdb_label(labels, n, g->lab_uniform_car, &one)) {
+            for (int i = 0; i < d.cars; i++)
+                d.car[i] = one;
+            for (int j = 0; j < phantom_n; j++) {
+                d.phantom_car[j] = one;
+                snprintf(d.phantom_label[j], sizeof d.phantom_label[j], "%s",
+                         g->lab_uniform_car);
+            }
+            fprintf(stderr, "ai lab: one-make field car=%s id=%08x slots=%d\n",
+                    g->lab_uniform_car, one, d.cars + phantom_n);
+        } else
+            fprintf(stderr, "ai lab: one-make car %s has no GENERIC_CAR id\n",
+                    g->lab_uniform_car);
+    }
+    /* The proof the lab asks for: every slot's own car id after an apply,
+       and the phantom slots' colour so the identity is not a clone. */
+    if (g->ai_lab) {
+        uint32_t first = d.cars > 0 ? d.car[0] : 0;
+        int same = 1;
+        for (int i = 0; i < d.cars; i++) {
+            const char *lbl = labels ? gt4_specdb_label_for_id(labels, n, d.car[i]) : NULL;
+            fprintf(stderr, "ai lab: field slot=%d car=%s id=%08x\n", i, lbl ? lbl : "-",
+                    d.car[i]);
+            if (d.car[i] != first)
+                same = 0;
+        }
+        for (int j = 0; j < phantom_n; j++) {
+            fprintf(stderr, "ai lab: phantom slot=%d car=%s id=%08x colour=%d\n", d.cars + j,
+                    d.phantom_label[j], d.phantom_car[j], d.phantom_color[j]);
+            if (d.phantom_car[j] != first)
+                same = 0;
+        }
+        fprintf(stderr, "ai lab: slot ids all identical=%s (id=%08x slots=%d)\n",
+                same ? "yes" : "no", first, d.cars + phantom_n);
     }
     free(labels);
     { /* the names the results show: CAR_NAME's first word, a StrDB string */
@@ -1633,9 +2000,36 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
     d.legacy_recording = g->replay_next && !g->demonstrating && g->legacy_replay_math;
     if (!g->replay_next)
         g->legacy_replay_math = 0;
+    /* The OPTIONS row and the lab's keys both land here: the difficulty the
+       next race starts with. Replays and analyses keep their own field. The
+       lab's menu keeps its choice in memory, never in options.ini. */
+    g->ai_difficulty =
+        (!g->replay_next && !g->log_analyzing)
+            ? (g->ai_lab && ai_opponents_request >= 0 ? ai_opponents_request
+                                                      : video_settings_ai_difficulty())
+            : 0;
+    d.ai_difficulty = g->ai_difficulty;
     g->run = gt4_race_run_open(g->disc, &d, msg, len);
     if (!g->run)
         return 0;
+    gt4_race_run_set_ai_difficulty(g->run, g->ai_difficulty);
+    if (g->ai_lab) {
+        /* the lab drives car 0 with the officials' own model, not the pad */
+        int cars = gt4_race_run_cars(g->run);
+        gt4_race_run_set_ai_lab_drive(g->run, 1);
+        if (g->ai_lab_watch >= cars)
+            g->ai_lab_watch = cars > 0 ? cars - 1 : 0;
+    }
+    if (g->ai_lab && ai_hero_request >= 0) {
+        static const char *const ai_mode_name[5] = {"vanilla", "easy", "medium", "hard",
+                                                    "ruthless"};
+        int field = g->ai_difficulty >= 0 && g->ai_difficulty < 5 ? g->ai_difficulty : 0;
+        gt4_race_run_set_ai_hero_difficulty(g->run, ai_hero_request);
+        fprintf(stderr, "ai lab: hero=%s field=%s\n", ai_mode_name[ai_hero_request],
+                ai_mode_name[field]);
+    }
+    if (g->ai_lab)
+        race_lab_sync(g, course, car);
     for (int i = 0; i < d.cars; i++)
         gt4_race_run_set_entrant_identity(g->run, i, g->hud_names[i] ? g->hud_names[i] : "",
                                           (uint32_t)(i ? (colors ? colors[i - 1] : 0) : color));
@@ -1844,7 +2238,11 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 render_colors[i] = colors ? colors[i] : 0;
             }
             for (int j = 0; j < phantoms; j++) {
-                render_others[n + j] = d.phantom_label[j];
+                /* never hand the view an empty label: a phantom with no map
+                   would otherwise load no model and stay invisible. */
+                render_others[n + j] = d.phantom_label[j][0]
+                                           ? d.phantom_label[j]
+                                           : (n > 0 ? others[0] : car);
                 render_colors[n + j] = d.phantom_color[j];
             }
             race_view_set_opponents(g->view, render_others, render_colors, n + phantoms);
@@ -2536,6 +2934,7 @@ void race_game_set_driving(race_game *g, int tire, int manual, int assist_asm, i
 #include "race_game_controls.inc"
 
 static int watched_car(const race_game *g);
+static void race_game_ai_lab_mouse(race_game *g, int dx, int dy, int wheel);
 
 #include "race_game_bspec.inc"
 
@@ -2648,6 +3047,14 @@ static int tv_camera(race_game *g);
    monitor's +0x64), else the player's */
 static int watched_car(const race_game *g)
 {
+    if (g->ai_lab) { /* --ai-lab-watch: follow the requested official */
+        int n = g->ai_lab_watch, cars = g->run ? gt4_race_run_cars(g->run) : 0;
+        if (n < 0)
+            n = 0;
+        if (cars > 0 && n >= cars)
+            n = cars - 1;
+        return n;
+    }
     if (g->bspec_ui)
         return race_bspec_selected(g->bspec_ui);
     return g->replaying ? g->focus : 0;
@@ -2887,6 +3294,222 @@ static void update_wheel_motion(race_game *g, int entry, const float rot[9])
                                GT4_F32(car + CAR_VIEW_BLEND));
 }
 
+/* --ai-lab's menu: one geometry table shared by the drawing and the hit
+   test, so a click target is exactly the row/button that was drawn. The
+   panel lives in the 640x448 canvas the race HUD uses. */
+enum { LAB_ROWS = 9 };
+typedef struct {
+    float x, y, w, h;
+    float row_top[LAB_ROWS], row_h;
+    float arrow_l, arrow_r, arrow_w;
+    float apply_x, apply_y, apply_w, apply_h;
+    float close_x, close_y, close_w, close_h;
+} lab_layout;
+
+static void lab_layout_get(lab_layout *l)
+{
+    /* compact: 320x200 centred, inside the dish's 320x200 ceiling */
+    l->x = 160.f;
+    l->y = 126.f;
+    l->w = 320.f;
+    l->h = 200.f;
+    l->row_h = 15.f;
+    for (int i = 0; i < LAB_ROWS; i++)
+        l->row_top[i] = l->y + 38.f + (float)i * l->row_h;
+    l->arrow_w = 18.f;
+    l->arrow_l = l->x + l->w - 50.f;
+    l->arrow_r = l->x + l->w - 30.f;
+    l->apply_x = l->x + 10.f;
+    l->apply_y = l->y + l->h - 26.f;
+    l->apply_w = 190.f;
+    l->apply_h = 18.f;
+    l->close_x = l->x + 208.f;
+    l->close_y = l->apply_y;
+    l->close_w = 102.f;
+    l->close_h = 18.f;
+}
+
+static int lab_hit_row(const lab_layout *l, float x, float y)
+{
+    if (x < l->x + 8.f || x > l->x + l->w - 8.f)
+        return -1;
+    for (int i = 0; i < LAB_ROWS; i++)
+        if (y >= l->row_top[i] && y < l->row_top[i] + l->row_h)
+            return i;
+    return -1;
+}
+
+/* 0 row left arrow, 1 row right arrow, -1 none */
+static int lab_hit_arrow(const lab_layout *l, float x, float y)
+{
+    int row = lab_hit_row(l, x, y);
+    if (row < 0)
+        return -1;
+    if (x >= l->arrow_l && x < l->arrow_l + l->arrow_w)
+        return row * 2;
+    if (x >= l->arrow_r && x < l->arrow_r + l->arrow_w)
+        return row * 2 + 1;
+    return -1;
+}
+
+static int lab_hit_button(const lab_layout *l, float x, float y)
+{
+    if (x >= l->apply_x && x < l->apply_x + l->apply_w && y >= l->apply_y &&
+        y < l->apply_y + l->apply_h)
+        return 0;
+    if (x >= l->close_x && x < l->close_x + l->close_w && y >= l->close_y &&
+        y < l->close_y + l->close_h)
+        return 1;
+    return -1;
+}
+
+/* Change one row by dir and log it. The keyboard and the mouse arrows both
+   come through here, so a click's change is the same change the keys make. */
+static void lab_adjust(race_game *g, int row, int dir)
+{
+    static const char *const mode[5] = {"vanilla", "easy", "medium", "hard", "ruthless"};
+    if (!g || !g->ai_lab || dir == 0)
+        return;
+    switch (row) {
+    case 0:
+        if (g->lab_track_count > 0) {
+            g->lab_track = (g->lab_track + dir) % g->lab_track_count;
+            g->lab_track =
+                (g->lab_track % g->lab_track_count + g->lab_track_count) % g->lab_track_count;
+            fprintf(stderr, "ai lab: panel track=%s\n", g->lab_tracks[g->lab_track]);
+        }
+        break;
+    case 1:
+        if (g->lab_car_count > 0) {
+            g->lab_car = (g->lab_car + dir) % g->lab_car_count;
+            g->lab_car = (g->lab_car % g->lab_car_count + g->lab_car_count) % g->lab_car_count;
+            fprintf(stderr, "ai lab: panel car=%s\n", g->lab_cars[g->lab_car]);
+        }
+        break;
+    case 2:
+        g->lab_hero = (g->lab_hero + dir + 5) % 5;
+        fprintf(stderr, "ai lab: panel hero=%s\n", mode[g->lab_hero]);
+        break;
+    case 3:
+        g->lab_opponents = (g->lab_opponents + dir + 5) % 5;
+        fprintf(stderr, "ai lab: panel opponents=%s\n", mode[g->lab_opponents]);
+        break;
+    case 4:
+        g->lab_mode = (g->lab_mode + dir + 5) % 5;
+        g->lab_hero = g->lab_opponents = g->lab_mode;
+        g->lab_aggression = g->lab_mode > 0 ? g->lab_mode - 1 : 0;
+        if (g->lab_mode == 0) {
+            g->lab_phantoms = 0;
+            fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
+        }
+        fprintf(stderr, "ai lab: panel mode=%s\n", mode[g->lab_mode]);
+        break;
+    case 5:
+        g->lab_aggression = (g->lab_aggression + dir + 4) % 4;
+        fprintf(stderr, "ai lab: panel aggression=%d\n", g->lab_aggression);
+        break;
+    case 6:
+        if (g->lab_opponents == 0) {
+            g->lab_phantoms = 0;
+            fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
+            break;
+        }
+        g->lab_phantoms = (g->lab_phantoms + dir + (MOON_MAX_PHANTOMS + 1)) %
+                          (MOON_MAX_PHANTOMS + 1);
+        fprintf(stderr, "ai lab: panel phantoms=%d\n", g->lab_phantoms);
+        break;
+    case 7:
+        g->lab_calc_on = !g->lab_calc_on;
+        fprintf(stderr, "ai lab: panel calc=%d\n", g->lab_calc_on);
+        break;
+    case 8:
+        g->lab_act_on = !g->lab_act_on;
+        fprintf(stderr, "ai lab: panel act=%d\n", g->lab_act_on);
+        break;
+    default:
+        return;
+    }
+    g->lab_row = row;
+}
+
+static void lab_open(race_game *g)
+{
+    if (!g || !g->ai_lab)
+        return;
+    g->lab_panel = 1;
+    g->lab_row = -1;
+    g->lab_button = -1;
+    race_lab_lists_load(g);
+    /* the cursor must be free while the menu owns it */
+    SDL_SetRelativeMouseMode(SDL_FALSE);
+    {
+        int wx = 0, wy = 0;
+        float x = 320.f, y = 224.f;
+        lab_layout l;
+        SDL_GetMouseState(&wx, &wy);
+        if (video_window_to_ui(wx, wy, &x, &y))
+            y *= 448.f / video_view_height();
+        g->lab_mouse_x = x;
+        g->lab_mouse_y = y;
+        g->lab_mouse_seen = 1;
+        lab_layout_get(&l);
+        g->lab_row = lab_hit_row(&l, x, y);
+        g->lab_button = lab_hit_button(&l, x, y);
+    }
+    fprintf(stderr, "ai lab: menu open\n");
+}
+
+static void lab_close(race_game *g)
+{
+    if (!g)
+        return;
+    g->lab_panel = 0;
+    g->lab_row = -1;
+    g->lab_button = -1;
+    /* the free camera wants the relative mouse back when the menu leaves */
+    if (g->ai_lab && g->ai_lab_view == AI_LAB_FREE_VIEW)
+        SDL_SetRelativeMouseMode(SDL_TRUE);
+    fprintf(stderr, "ai lab: menu close\n");
+}
+
+/* Mouse over the menu, already in the 640x448 canvas. action is the
+   platform's mouse_button: 3 a left press (click), 4 left-held motion. */
+int race_game_lab_pointer(race_game *g, int enabled, float x, float y, int action)
+{
+    lab_layout l;
+    if (!g || !g->ai_lab || !g->lab_panel)
+        return 0;
+    lab_layout_get(&l);
+    g->lab_mouse_x = x;
+    g->lab_mouse_y = y;
+    g->lab_mouse_seen = enabled;
+    int row = enabled ? lab_hit_row(&l, x, y) : -1;
+    int button = enabled ? lab_hit_button(&l, x, y) : -1;
+    g->lab_row = row;
+    g->lab_button = button;
+    if (!enabled)
+        return 0;
+    if (action == 3) {
+        int arrow = lab_hit_arrow(&l, x, y);
+        if (arrow >= 0) {
+            lab_adjust(g, arrow / 2, arrow % 2 ? 1 : -1);
+            return 1;
+        }
+        if (button == 0) {
+            char msg[128];
+            fprintf(stderr, "ai lab: click apply at %.0f,%.0f\n", x, y);
+            race_lab_apply(g, msg, sizeof msg);
+            return 1;
+        }
+        if (button == 1) {
+            fprintf(stderr, "ai lab: click close at %.0f,%.0f\n", x, y);
+            lab_close(g);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 #include "race_game_pause.inc"
 
 /* func_0039F0C0: the car at a rank (car+0x5B3), its icon only for a car
@@ -3028,7 +3651,7 @@ static void split_camera(race_game *g, int port)
        times f23 (0032FDA4..AC: 0x3F999999). 004A7890 scales X/Y.
        A: the inherited single-view base lens still comes from captures. */
     float sx = view == 0 || view == 1 ? 1.73205f : 1 / tanf(atanf(1 / point[6]) * 4 / 3);
-    sx *= speed_lens_scale(view);
+    sx *= speed_lens_scale(g, view);
     float scale = gt4_f32(0x3f999999u);
     projection[0] = sx * .5f * scale;
     projection[1] = sx * 1.30122f * scale;
@@ -3046,6 +3669,8 @@ static void split_camera_audio_update(race_game *g)
     if (!g->audio)
         g->audio = race_audio_open_replay(g->disc, g->run, race_view_course(g->view), 0);
     if (g->audio)
+        race_audio_set_ai_lab(g->audio, g->ai_lab);
+    if (g->audio)
         for (int i = 0; i < gt4_race_run_cars(g->run); i++)
             race_audio_set_exhaust_count(g->audio, (unsigned)i,
                                          race_view_exhaust_count(g->view, i));
@@ -3056,6 +3681,140 @@ static void split_camera_audio_update(race_game *g)
                                 g->se_volume);
     }
 }
+/* --ai-lab top view: a straight-down eye with no shake and no chase lag. The
+   rows are built directly: the view looks along world -Y, screen-up is the
+   car's forward flattened onto the ground (so the nose points up), and right
+   = view x up. Over a fixed point the car still drives underneath. */
+static void ai_lab_top_camera(race_game *g)
+{
+    if (!g || !g->run)
+        return;
+    float pos[3], rot[9];
+    if (!gt4_race_run_pose(g->run, watched_car(g), pos, rot, NULL))
+        return;
+    float eye[3], f[3] = {0, -1, 0}, u[3], r[3];
+    if (g->ai_top_fixed) {
+        eye[0] = g->ai_top_fx;
+        eye[1] = g->ai_top_height;
+        eye[2] = g->ai_top_fz;
+    } else {
+        eye[0] = pos[0];
+        eye[1] = pos[1] + g->ai_top_height;
+        eye[2] = pos[2];
+    }
+    /* The car's rotation's third column is -forward, so forward = -rot[6..8]. */
+    float fx = -rot[6], fz = -rot[8];
+    float fl = sqrtf(fx * fx + fz * fz);
+    if (fl < 1e-4f) {
+        fx = 0;
+        fz = -1;
+        fl = 1;
+    }
+    u[0] = fx / fl;
+    u[1] = 0;
+    u[2] = fz / fl;
+    r[0] = f[1] * u[2] - f[2] * u[1];
+    r[1] = f[2] * u[0] - f[0] * u[2];
+    r[2] = f[0] * u[1] - f[1] * u[0];
+    float rows[9] = {r[0], r[1], r[2], u[0], u[1], u[2], 0, 1, 0};
+    float sx = 1.73205f;
+    race_view_set_camera(g->view, eye, rows, sx, sx * 1.30122f, .1f);
+    race_view_show_car(g->view, 1);
+}
+/* --ai-lab free view: a detached fly camera. It starts from the live camera,
+   then W/S move along the view, A/D strafe, Q/E drop/rise, Shift is x4 and
+   the mouse turns it. Camera only: no car, AI or physics write. */
+static void ai_lab_free_log(const race_game *g)
+{
+    fprintf(stderr, "ai lab: free cam pos=%.2f,%.2f,%.2f yaw=%.1f\n", g->ai_free_pos[0],
+            g->ai_free_pos[1], g->ai_free_pos[2], g->ai_free_yaw * 57.29578f);
+}
+static void ai_lab_free_camera(race_game *g, double dt)
+{
+    if (!g || !g->run)
+        return;
+    /* The menu owns the cursor: suspend the free camera, keep its last pose. */
+    if (g->lab_panel)
+        return;
+    if (!g->ai_free_seeded) {
+        float rows[9], projection[3], eye[3];
+        if (!race_view_get_camera(g->view, eye, rows, projection))
+            return;
+        memcpy(g->ai_free_pos, eye, sizeof g->ai_free_pos);
+        g->ai_free_yaw = atan2f(-rows[6], -rows[8]);
+        g->ai_free_pitch = asinf(fmaxf(-1, fminf(1, -rows[7])));
+        g->ai_free_speed = AI_LAB_FREE_SPEED_DEFAULT;
+        g->ai_free_seeded = 1;
+        g->ai_free_moved = 0;
+        ai_lab_free_log(g);
+    }
+    if (!SDL_GetRelativeMouseMode())
+        SDL_SetRelativeMouseMode(SDL_TRUE);
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    float step = (float)fmax(0, fmin(dt, .1));
+    float sy = sinf(g->ai_free_yaw), cy = cosf(g->ai_free_yaw), sp = sinf(g->ai_free_pitch),
+          cp = cosf(g->ai_free_pitch);
+    float forward[3] = {sy * cp, sp, cy * cp}, right[3] = {-cy, 0, sy};
+    float ahead = keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S],
+          side = keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A],
+          lift = keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q];
+    float length = sqrtf(ahead * ahead + side * side + lift * lift);
+    if (length > 1) {
+        ahead /= length;
+        side /= length;
+        lift /= length;
+    }
+    if (length > 0) {
+        float speed = g->ai_free_speed * step *
+                      ((keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) ? 4.f : 1.f);
+        for (int k = 0; k < 3; k++)
+            g->ai_free_pos[k] += speed * (forward[k] * ahead + right[k] * side + (k == 1 ? lift : 0));
+        if (!g->ai_free_moved) {
+            g->ai_free_moved = 1;
+            ai_lab_free_log(g);
+        }
+    }
+    float rows[9] = {right[0],    0,          right[2],  -sy * sp,  cp,
+                     -cy * sp,   -forward[0], -forward[1], -forward[2]};
+    float sx = 1.73205f;
+    race_view_set_camera(g->view, g->ai_free_pos, rows, sx, sx * 1.30122f, .1f);
+    race_view_show_car(g->view, 1);
+    g->start_cam_on = 0;
+}
+/* The wheel and the relative mouse, forwarded from the race's mouse path.
+   In free view the wheel changes the fly speed; in top view it would step
+   the height by 5 m when this path receives a wheel event. */
+static void race_game_ai_lab_mouse(race_game *g, int dx, int dy, int wheel)
+{
+    if (!g || !g->ai_lab || g->lab_panel)
+        return;
+    if (g->ai_lab_view == AI_LAB_FREE_VIEW) {
+        if (dx || dy) {
+            g->ai_free_yaw -= (float)dx * AI_LAB_FREE_YAW_PER_PIXEL;
+            g->ai_free_pitch -= (float)dy * AI_LAB_FREE_PITCH_PER_PIXEL;
+            if (g->ai_free_pitch < -AI_LAB_FREE_PITCH_LIMIT)
+                g->ai_free_pitch = -AI_LAB_FREE_PITCH_LIMIT;
+            if (g->ai_free_pitch > AI_LAB_FREE_PITCH_LIMIT)
+                g->ai_free_pitch = AI_LAB_FREE_PITCH_LIMIT;
+        }
+        if (wheel) {
+            g->ai_free_speed *= powf(1.15f, (float)wheel);
+            if (g->ai_free_speed < AI_LAB_FREE_SPEED_MIN)
+                g->ai_free_speed = AI_LAB_FREE_SPEED_MIN;
+            if (g->ai_free_speed > AI_LAB_FREE_SPEED_MAX)
+                g->ai_free_speed = AI_LAB_FREE_SPEED_MAX;
+            if (g->ai_free_seeded)
+                ai_lab_free_log(g);
+        }
+    } else if (g->ai_lab_view == AI_LAB_TOP_VIEW && wheel) {
+        g->ai_top_height += (float)wheel * AI_LAB_TOP_WHEEL_STEP;
+        if (g->ai_top_height < AI_LAB_TOP_HEIGHT_MIN)
+            g->ai_top_height = AI_LAB_TOP_HEIGHT_MIN;
+        if (g->ai_top_height > AI_LAB_TOP_HEIGHT_MAX)
+            g->ai_top_height = AI_LAB_TOP_HEIGHT_MAX;
+        fprintf(stderr, "ai lab: top height=%g\n", g->ai_top_height);
+    }
+}
 static void race_camera_audio_update(race_game *g, double dt)
 {
     int previous_start = g->start_cam_on, previous_tv = g->tv_on;
@@ -3063,7 +3822,15 @@ static void race_camera_audio_update(race_game *g, double dt)
         split_camera_audio_update(g);
         return;
     }
-    if (!g->inspect_on || !g->inspect_seeded) {
+    int top = g->ai_lab && g->ai_lab_view == AI_LAB_TOP_VIEW;
+    int freecam = g->ai_lab && g->ai_lab_view == AI_LAB_FREE_VIEW;
+    if (top || freecam) {
+        g->start_cam_on = 0;
+        g->tv_on = 0;
+        g->inspect_on = 0;
+        g->inspect_seeded = 0;
+    }
+    if (!top && !freecam && (!g->inspect_on || !g->inspect_seeded)) {
         g->start_cam_on = getenv("MOON_RACE_SNAPSHOT") ? 0 : start_camera(g);
         if (g->replaying)
             g->cue = race_audio_music_cue(g->audio, &g->cue_passed); /* 0033D170, each frame */
@@ -3118,7 +3885,7 @@ static void race_camera_audio_update(race_game *g, double dt)
                    degrees on the Ka) spread by 4/3, as the roof capture's
                    projection has it (1.44331 for 2.05) */
                     sx = 1 / tanf(atanf(1 / point[6]) * 4 / 3);
-                sx *= speed_lens_scale(view);
+                sx *= speed_lens_scale(g, view);
                 speed_camera_apply(g, view, eye, rows, dt);
                 free_look_apply(g, view, eye, rows, dt);
                 race_view_set_camera(g->view, eye, rows, sx, sx * 1.30122f, 0.1f);
@@ -3128,9 +3895,9 @@ static void race_camera_audio_update(race_game *g, double dt)
     }
     if (previous_start != g->start_cam_on || previous_tv != g->tv_on)
         race_audio_camera_cut(g->audio);
-    if (!g->inspect_on || !g->inspect_seeded)
+    if (!top && !freecam && (!g->inspect_on || !g->inspect_seeded))
         license_camera(g);
-    if (!g->split && !g->start_cam_on && (!g->inspect_on || !g->inspect_seeded)) {
+    if (!top && !freecam && !g->split && !g->start_cam_on && (!g->inspect_on || !g->inspect_seeded)) {
         int entry = watched_car(g);
         float look[9], fov, origin[4] = {0};
         /* 003CD0A0 -> 003CCBD0: return previous seed, then store the
@@ -3143,16 +3910,25 @@ static void race_camera_audio_update(race_game *g, double dt)
         if (entry >= 0 && entry < MOON_CONDUCTOR_CARS && gt4_pit_camera(g->pit_crew + entry, look, &fov))
             license_look(g, look, fov, origin);
     }
-    inspect_camera(g, dt);
-    film_camera(g, dt);
-    if (g->cinema.on) {
+    if (!top && !freecam)
+        inspect_camera(g, dt);
+    if (!top && !freecam)
+        film_camera(g, dt);
+    if (!top && !freecam && g->cinema.on) {
         race_view_get_camera(g->view, g->cinema.original_eye, g->cinema.original_rows,
                              g->cinema.original_projection);
         g->cinema.original_visible = race_view_car_visible(g->view);
     }
-    cinematic_camera(g, dt);
+    if (!top && !freecam)
+        cinematic_camera(g, dt);
+    if (top)
+        ai_lab_top_camera(g);
+    if (freecam)
+        ai_lab_free_camera(g, dt);
     if (!g->audio)
         g->audio = race_audio_open_replay(g->disc, g->run, race_view_course(g->view), g->replaying);
+    if (g->audio)
+        race_audio_set_ai_lab(g->audio, g->ai_lab);
     if (g->audio)
         for (int i = 0; i < gt4_race_run_cars(g->run); i++)
             race_audio_set_exhaust_count(g->audio, (unsigned)i,
@@ -3162,7 +3938,7 @@ static void race_camera_audio_update(race_game *g, double dt)
         if (race_view_get_camera(g->view, eye, rows, projection))
             race_audio_update(
                 g->audio, g->run, eye, rows,
-                g->start_cam_on || g->tv_on || g->inspect_on || g->cinema.on ||
+                top || freecam || g->start_cam_on || g->tv_on || g->inspect_on || g->cinema.on ||
                         getenv("MOON_RACE_FILM") ||
                         (watched_car(g) < MOON_CONDUCTOR_CARS && g->pit_crew[watched_car(g)].camera_control >= 0)
                     ? -1
@@ -3278,10 +4054,20 @@ static void publish_photo_poses(race_game *g)
             draw->instance[i].descriptor = descriptor;
         }
     float pos[3], rot[9], wheels[4][3];
+    int watch = watched_car(g);
+    int crumb_watch = g->ai_lab && watch != 0;
     if (gt4_race_run_pose(g->run, 0, pos, rot, wheels)) {
+        race_view_set_crumb_from_pose(g->view, !crumb_watch);
         race_view_set_pose(g->view, pos, rot);
         race_view_set_wheels(g->view, wheels);
         update_wheel_motion(g, 0, rot);
+    }
+    if (crumb_watch) {
+        /* --ai-lab-watch: the breadcrumb follows the car on screen, while the
+           scene still draws car 0 at the pose above. */
+        float wpos[3], wrot[9];
+        if (gt4_race_run_pose(g->run, watch, wpos, wrot, NULL))
+            race_view_add_breadcrumb(g->view, wpos);
     }
     for (int i = 0; i <= g->others; i++) {
         float sun, level;
@@ -3678,7 +4464,9 @@ static int race_game_draw_scene(race_game *g)
         int licence = g->last_desc.license == 1 || g->last_desc.license == 2;
         int started = g->run &&
                       GT4_U32(gt4_race_run_conductor(g->run) + CONDUCTOR_FIELD_RACE_CLOCK_U) > 0;
-        int show = started && (video_settings_assist_line() || (licence && g->best_line));
+        int show =
+            started && (g->ai_lab || video_settings_assist_line() || (licence && g->best_line));
+        race_view_set_breadcrumb(g->view, g->ai_lab);
         uint32_t player = g->run ? gt4_race_run_car(g->run, 0) : 0;
         uint32_t lines = player ? GT4_U32(player + CAR_FIELD_DRIVER_MODEL + 0xec) : 0;
         int line_index = player ? GT4_U8(player + CAR_FIELD_DRIVER_MODEL + 0x1c) : 6;
@@ -3702,6 +4490,21 @@ static int race_game_draw_scene(race_game *g)
                     fprintf(stderr, "  last[%d] x=%.3f y=%.3f z=%.3f d=%.2f trim=%d r=%.1f kind=%d\n",
                             i, pts[i].x, pts[i].y, pts[i].z, pts[i].distance, pts[i].speed_trim,
                             pts[i].arc_radius, pts[i].kind);
+                /* MOON_ASSIST_CSV=<path>: the whole line, one point per row, for the
+                   difficulty lab (a standalone simulator that must not touch the game). */
+                const char *csv = getenv("MOON_ASSIST_CSV");
+                if (csv && *csv) {
+                    FILE *f = fopen(csv, "w");
+                    if (f) {
+                        fprintf(f, "i,x,y,z,distance,trim,radius,kind\n");
+                        for (int i = 0; i < n; i++)
+                            fprintf(f, "%d,%.4f,%.4f,%.4f,%.4f,%d,%.4f,%d\n", i, pts[i].x,
+                                    pts[i].y, pts[i].z, pts[i].distance, pts[i].speed_trim,
+                                    pts[i].arc_radius, pts[i].kind);
+                        fclose(f);
+                        fprintf(stderr, "assist csv: %d points -> %s\n", n, csv);
+                    }
+                }
                 free(pts);
             }
         }

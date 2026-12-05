@@ -143,8 +143,8 @@ int race_game_cinematic_key(race_game *g, int key)
             cinematic_angles(g, g->cinema.rows);
             g->cinema.seeded = 1;
             cinematic_mode(g, 0);
-            g->cinema.projection[0] = 1.73205f * speed_lens_scale(1);
-            g->cinema.projection[1] = 2.25378f * speed_lens_scale(1);
+            g->cinema.projection[0] = 1.73205f * speed_lens_scale(g, 1);
+            g->cinema.projection[1] = 2.25378f * speed_lens_scale(g, 1);
         }
         g->cinema.mode = g->cinema.aim = 0;
         g->cinema.mouse[0] = g->cinema.mouse[1] = 0;
@@ -155,8 +155,10 @@ int race_game_cinematic_key(race_game *g, int key)
 }
 void race_game_cinematic_mouse(race_game *g, int dx, int dy, int wheel)
 {
-    if (!race_game_cinematic(g))
+    if (!race_game_cinematic(g)) {
+        race_game_ai_lab_mouse(g, dx, dy, wheel);
         return;
+    }
     if (dx || dy) {
         g->cinema.mouse[0] -= dx * .0025f;
         g->cinema.mouse[1] -= dy * .0025f;

@@ -24,6 +24,7 @@ typedef struct {
     int skip_intro;
     int assist_line;
     int phantom_opponents; /* opt-in: the stock six plus phantoms */
+    int ai_difficulty;     /* race.ai_difficulty: 0 vanilla, 1 easy, 2 medium, 3 hard, 4 ruthless */
     int field_size;        /* total field when phantoms are on (conductor..MOON_MAX_CARS) */
     int discord_presence;
     int preview_mode; /* 0 before/after, 1 benchmark */
@@ -101,6 +102,10 @@ int video_settings_speed_blur_amount(void);
 int video_settings_speed_vignette(void);
 int video_settings_skip_intro(void);
 int video_settings_assist_line(void);
+/* The AI difficulty the next race starts with: 0 vanilla, 1 easy, 2 medium,
+   3 hard. Set and persist from the lab's number keys. */
+int video_settings_ai_difficulty(void);
+void video_settings_set_ai_difficulty(int mode);
 /* The one experimental warning both settings pages use. */
 int video_settings_field_size_warning(int field_size);
 int video_setting_is_field_size(int id);

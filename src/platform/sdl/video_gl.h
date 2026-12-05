@@ -55,6 +55,8 @@ void video_set_fill_window(int enabled);
 int video_fill_window(void);
 /* Sense-of-speed post pass (PC only): radial blur amount 0..100, vignette 0/1. */
 void video_set_speed_post(int blur, int amount, int vignette);
+/* --ai-lab: force the post pass to its slowest state; a normal race is off. */
+void video_set_speed_lab(int on);
 void video_set_scene_scale(int percent);
 /* 0..1 per-frame level for the existing blur/vignette pass; 0 leaves it off. */
 void video_set_speed_level(float level);
@@ -90,6 +92,9 @@ void video_performance_options(int low_latency, int fps_limit);
 /* A rectangle of the virtual screen as a GL viewport in frame pixels. */
 #ifndef __SWITCH__
 int video_window_to_ui(int x, int y, float *u, float *v);
+/* The inverse: a UI point (640x480 view space) to window pixels. Dev hooks
+   use it to push real mouse events at a known drawn target. */
+int video_ui_to_window(float u, float v, int *x, int *y);
 #endif
 void video_viewport(float x, float y, float w, float h, int *vx, int *vy, int *vw, int *vh);
 /* Copies what the frame holds in a rectangle of the virtual screen into t

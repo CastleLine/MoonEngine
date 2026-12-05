@@ -516,6 +516,64 @@ float gt4_line_heading(uint32_t lines, int index, int from, float d)
     return line_heading(lines, index, from, &x, &y, &z, d);
 }
 
+/* AI lab only: the section ahead's radius and the grip acceleration
+   section_speed() would start from, read without touching the model. */
+int gt4_ai_lab_corner(uint32_t obj, float *radius, float *grip)
+{
+    uint32_t car = GT4_U32(obj + 0xe8), params = GT4_U32(car + CAR_PARAMS), b = car + CAR_POSITION;
+    uint32_t layout = gt4_car_layout(car), p, front, rear;
+    line_t l = line_get(GT4_U32(obj + 0xec), OU8(0x1c));
+    float bal, g[2], f, v = 0, r;
+    int surf, count = (int)l.count, sec = OU8(0x1d);
+    if (radius)
+        *radius = 0;
+    if (grip)
+        *grip = 0;
+    if (count <= 0)
+        return 0;
+    if (sec < 0 || sec >= count)
+        sec = 0;
+    p = line_point(&l, sec);
+    surf = (int8_t)GT4_U8(p + 0x12);
+    bal = GT4_F32(profile(obj) + 0x58);
+    front = gt4_tyre_params(params, GT4_U8(layout + 0xc), (uint8_t)surf);
+    rear = gt4_tyre_params(params, GT4_U8(layout + 0xd), (uint8_t)surf);
+    if ((int8_t)GT4_U8(params + 0x104a) || (int8_t)GT4_U8(b + 0x5c2))
+        bal = (bal + K(0x3f000000u)) * K(0x3f000000u);
+    g[0] = (bal * GT4_F32(front + 8 + (uint32_t)surf * 4)) * GT4_F32(front);
+    g[1] = ((K(0x3f800000u) - bal) * GT4_F32(rear + 8 + (uint32_t)surf * 4)) *
+           GT4_F32(rear);
+    {
+        int8_t mode = (int8_t)GT4_U8(b + CAR_BLOCK_DRIVING_CONTROL_MODE);
+        f = K(0x3f800000u);
+        if (mode == 1 || mode == 2 || GT4_U8(b + CAR_BLOCK_PIT_LANE_STATE))
+            f = GT4_F32(profile(obj) + 0xa8 + GT4_U8(params + (uint32_t)surf + 0xf98) * 4u);
+    }
+    g[0] = g[0] * f;
+    g[1] = g[1] * f;
+    {
+        uint32_t flags = GT4_U32(obj + 0xe4) + 4;
+        if ((GT4_U8(flags + 0x68) || GT4_U8(flags + 0x69)) &&
+            !(GT4_U8(b + CAR_BLOCK_FLAGS_4B1) & 0x10)) {
+            for (int t = 0; t < GT4_U8(layout + 1); t++) {
+                int ax = GT4_U8(layout + 0x14 + (uint32_t)t);
+                v = v + (GT4_F32(car + 0x1b4 + (uint32_t)t * 0xec) * g[ax]) /
+                            (float)(int32_t)GT4_U8(layout + 4 + (uint32_t)ax);
+            }
+        } else {
+            v = g[0] + g[1];
+        }
+    }
+    if ((int8_t)GT4_U8(b + 0x5c2))
+        v = v * K(0x3f666666u);
+    r = GT4_F32(p + 0x18);
+    if (radius)
+        *radius = fabsf(r);
+    if (grip)
+        *grip = v;
+    return r != 0 && v > 0;
+}
+
 /* func_0034C998: the race's AI level (1, 2, else 0). */
 static int ai_level(uint32_t session)
 {

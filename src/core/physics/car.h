@@ -424,6 +424,10 @@ int gt4_ai_player_aim(uint32_t obj);         /* func_00465078, player's case */
 int gt4_ai_model(uint32_t obj);              /* func_00465078 */
 void gt4_ai_steer_to(uint32_t obj, float a); /* func_00464BB0 */
 float gt4_line_heading(uint32_t lines, int index, int from, float d); /* func_004649F0 */
+/* AI lab telemetry: the section ahead's |radius| (m) and the grip
+   acceleration (m/s^2, tyre grip x surface) the model would use there.
+   0 when the section carries no usable corner. Read only. */
+int gt4_ai_lab_corner(uint32_t obj, float *radius, float *grip);
 void gt4_ai_pedals(uint32_t obj, float v, float k);                   /* func_00464770 */
 void gt4_car_driver(uint32_t car, uint32_t buf);
 void gt4_step(uint32_t conductor, int replay, uint32_t buf);
@@ -456,6 +460,9 @@ int gt4_car_take_over(uint32_t car,
 void gt4_car_finish_drive(uint32_t car, int how);                 /* func_00343D78 */
 void gt4_pit_orders(uint32_t car, uint32_t orders);               /* func_0035BFE8 */
 int gt4_car_race_over(uint32_t car);                              /* func_00343C20 */
+/* --ai-lab: the session ignores its finish line (no last lap, no chequered
+   flag, no finish event). Reset to 0 when a normal run is opened. */
+void gt4_race_set_no_finish(int on);
 void gt4_controller_event(uint32_t car, int kind, uint32_t v);    /* func_003F19E0 */
 int gt4_bspec_order(uint32_t cond, int idx, int kind, int value); /* func_003F1BD8, kinds 4..10 */
 int gt4_pit_menu_ask(uint32_t car);                               /* func_0035BC70 */

@@ -2282,6 +2282,37 @@ int r3d_mesh_update_colours(r3d_mesh *mesh, const gt4_model *model)
     return 1;
 }
 
+void r3d_mesh_update_bounds(r3d_mesh *mesh, const gt4_model *model)
+{
+    if (!mesh || !model || mesh->skinned || mesh->morph)
+        return;
+    for (int i = 0; i < mesh->ngroups; i++) {
+        r3d_group *g = &mesh->groups[i];
+        int first = g->first, end = g->first + g->count;
+        for (int k = 0; k < 3; k++) {
+            g->lo[k] = INFINITY;
+            g->hi[k] = -INFINITY;
+        }
+        if (!g->count)
+            continue;
+        for (int v = first; v < end; v++) {
+            const gt4_vertex *x = &model->triangles[v / 3].v[v % 3];
+            for (int k = 0; k < 3; k++) {
+                if (!isfinite(x->p[k]))
+                    continue;
+                g->lo[k] = fminf(g->lo[k], x->p[k]);
+                g->hi[k] = fmaxf(g->hi[k], x->p[k]);
+            }
+        }
+        for (int k = 0; k < 3; k++) {
+            if (!isfinite(g->lo[k])) {
+                g->lo[k] = 0;
+                g->hi[k] = 0;
+            }
+        }
+    }
+}
+
 void r3d_draw_ui(r3d_mesh *mesh, const r3d_view *view, const r3d_ui_light *light)
 {
     r3d_lights one = {1};

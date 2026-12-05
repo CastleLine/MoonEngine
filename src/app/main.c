@@ -4502,6 +4502,28 @@ static double bench_cpu_seconds(void)
 #endif
 }
 
+/* --ai-lab test hook: the named keys a scripted lab run sends through the
+   real SDL event path (MOON_AI_LAB_KEYS="seconds:key,..."). */
+static int lab_key_named(const char *name)
+{
+    static const struct {
+        const char *name;
+        int key;
+    } keys[] = {{"f1", SDLK_F1},       {"f5", SDLK_F5},     {"esc", SDLK_ESCAPE},
+                {"escape", SDLK_ESCAPE}, {"enter", SDLK_RETURN}, {"return", SDLK_RETURN},
+                {"tab", SDLK_TAB},
+                {"[", SDLK_LEFTBRACKET}, {"lb", SDLK_LEFTBRACKET},
+                {"]", SDLK_RIGHTBRACKET}, {"rb", SDLK_RIGHTBRACKET},
+                {",", SDLK_COMMA},     {"comma", SDLK_COMMA},
+                {".", SDLK_PERIOD},    {"period", SDLK_PERIOD},
+                {"h", SDLK_h},         {"j", SDLK_j},
+                {"k", SDLK_k},         {"l", SDLK_l}};
+    for (unsigned i = 0; name && i < sizeof keys / sizeof keys[0]; i++)
+        if (!strcmp(name, keys[i].name))
+            return keys[i].key;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     studio_argv = argv;
@@ -4793,6 +4815,73 @@ int main(int argc, char **argv)
             race_preview = race_drive = 1;
             continue;
         } /* the race itself, not the grid preview */
+        if (!strcmp(argv[i], "--ai-lab")) {
+            race_preview = race_drive = 1;
+            race_game_set_ai_lab(1);
+            continue;
+        } /* a normal race with the AI lab overlays and keys */
+        if (!strcmp(argv[i], "--ai-lab-hero")) {
+            int mode = -1;
+            if (++i < argc) {
+                if (!strcmp(argv[i], "vanilla"))
+                    mode = 0;
+                else if (!strcmp(argv[i], "easy"))
+                    mode = 1;
+                else if (!strcmp(argv[i], "medium"))
+                    mode = 2;
+                else if (!strcmp(argv[i], "hard"))
+                    mode = 3;
+                else if (!strcmp(argv[i], "ruthless"))
+                    mode = 4;
+            }
+            if (mode < 0) {
+                fprintf(stderr, "--ai-lab-hero needs vanilla|easy|medium|hard|ruthless\n");
+                return 2;
+            }
+            race_game_set_ai_lab_hero(mode);
+            continue;
+        } /* --ai-lab only: car 0's own difficulty */
+        if (!strcmp(argv[i], "--ai-lab-watch")) {
+            char *end;
+            long n = 0;
+            if (++i >= argc)
+                return 2;
+            n = strtol(argv[i], &end, 10);
+            if (*argv[i] == 0 || *end || n < 0 || n >= 64)
+                return 2;
+            race_game_set_ai_lab(1);
+            race_game_set_ai_lab_watch((int)n);
+            continue;
+        } /* the lab's HUD, camera and breadcrumb follow car n */
+        if (!strcmp(argv[i], "--cam-top")) {
+            float h = 45.f;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                char *end;
+                double v = strtod(argv[++i], &end);
+                if (!*argv[i] || *end)
+                    return 2;
+                h = (float)v;
+            }
+            race_preview = race_drive = 1;
+            race_game_set_ai_cam_top(h);
+            continue;
+        } /* the lab starts in the top-down camera over the car */
+        if (!strcmp(argv[i], "--cam-top-fixed")) {
+            if (i + 3 >= argc) {
+                fprintf(stderr, "--cam-top-fixed needs <x> <z> <height>\n");
+                return 2;
+            }
+            double v[3];
+            for (int k = 0; k < 3; k++) {
+                char *end;
+                v[k] = strtod(argv[++i], &end);
+                if (!*argv[i] || *end)
+                    return 2;
+            }
+            race_preview = race_drive = 1;
+            race_game_set_ai_cam_top_fixed((float)v[0], (float)v[1], (float)v[2]);
+            continue;
+        } /* the lab's top camera parked over a fixed world point */
         if (!strcmp(argv[i], "--bench-frames") && i + 1 < argc) {
             char *end;
             long n = strtol(argv[++i], &end, 10);
@@ -5808,6 +5897,118 @@ int main(int argc, char **argv)
                                driving == 2 && !race_game_is_paused(game) &&
                                    !race_game_replaying(game) && theater != 2);
 #endif
+        { /* --ai-lab test hook: scripted keys through the real SDL event
+               path. The clock starts at the first live race frame and does
+               not reset on a lab restart. */
+            const char *script = getenv("MOON_AI_LAB_KEYS");
+            static uint64_t lab_keys_start;
+            static const char *lab_keys_at;
+            static int lab_keys_started;
+            if (!lab_keys_started && driving == 2) {
+                lab_keys_started = 1;
+                lab_keys_start = plat_time_ns();
+                lab_keys_at = script;
+            }
+            if (lab_keys_started && lab_keys_at && *lab_keys_at && driving == 2) {
+                double now = (plat_time_ns() - lab_keys_start) / 1e9;
+                while (*lab_keys_at) {
+                    char name[24];
+                    const char *colon = strchr(lab_keys_at, ':'), *end;
+                    size_t length;
+                    double when;
+                    int key;
+                    if (!colon) {
+                        lab_keys_at += strlen(lab_keys_at);
+                        break;
+                    }
+                    when = strtod(lab_keys_at, NULL);
+                    end = strchr(colon + 1, ',');
+                    length = end ? (size_t)(end - (colon + 1)) : strlen(colon + 1);
+                    if (!length || length >= sizeof name) {
+                        lab_keys_at = end ? end + 1 : colon + 1 + length;
+                        continue;
+                    }
+                    memcpy(name, colon + 1, length);
+                    name[length] = 0;
+                    if (now < when)
+                        break;
+                    key = lab_key_named(name);
+                    if (key) {
+                        SDL_Event key_event = {0};
+                        key_event.type = SDL_KEYDOWN;
+                        key_event.key.keysym.sym = key;
+                        SDL_PushEvent(&key_event);
+                        fprintf(stderr, "ai lab: script key %s at %.2fs\n", name, now);
+                    }
+                    lab_keys_at = end ? end + 1 : colon + 1 + length;
+                }
+            }
+        }
+        { /* --ai-lab test hook: scripted pointer events through the real SDL
+               path (MOON_AI_LAB_MOUSE="seconds:u:v:action,..."; u,v are
+               640x448 canvas points, action 0 motion, 1 left click). */
+            const char *mscript = getenv("MOON_AI_LAB_MOUSE");
+            static uint64_t lab_mouse_start;
+            static const char *lab_mouse_at;
+            static int lab_mouse_started;
+            if (!lab_mouse_started && driving == 2) {
+                lab_mouse_started = 1;
+                lab_mouse_start = plat_time_ns();
+                lab_mouse_at = mscript;
+            }
+            if (lab_mouse_started && lab_mouse_at && *lab_mouse_at && driving == 2) {
+                double now = (plat_time_ns() - lab_mouse_start) / 1e9;
+                while (*lab_mouse_at) {
+                    char *end;
+                    double when = strtod(lab_mouse_at, &end), u, v;
+                    int act;
+                    if (end == lab_mouse_at || *end != ':')
+                        break;
+                    u = strtod(end + 1, &end);
+                    if (*end != ':')
+                        break;
+                    v = strtod(end + 1, &end);
+                    if (*end != ':')
+                        break;
+                    act = (int)strtol(end + 1, &end, 10);
+                    const char *comma = strchr(end, ',');
+                    if (now < when)
+                        break;
+                    {
+                        int wx = 0, wy = 0;
+                        if (video_ui_to_window((float)u, (float)v, &wx, &wy)) {
+                            SDL_Window *win = plat_sdl_window();
+                            Uint32 id = win ? SDL_GetWindowID(win) : 0;
+                            SDL_Event me = {0};
+                            me.type = SDL_MOUSEMOTION;
+                            me.motion.windowID = id;
+                            me.motion.x = wx;
+                            me.motion.y = wy;
+                            SDL_PushEvent(&me);
+                            if (act == 1) {
+                                SDL_Event d = {0};
+                                SDL_Event up;
+                                d.type = SDL_MOUSEBUTTONDOWN;
+                                d.button.windowID = id;
+                                d.button.button = SDL_BUTTON_LEFT;
+                                d.button.clicks = 1;
+                                d.button.x = wx;
+                                d.button.y = wy;
+                                up = d;
+                                up.type = SDL_MOUSEBUTTONUP;
+                                SDL_PushEvent(&d);
+                                SDL_PushEvent(&up);
+                            }
+                            fprintf(stderr,
+                                    "ai lab: script mouse %.1f,%.1f action=%d at %.2fs "
+                                    "(window %d,%d)\n",
+                                    u, v, act, now, wx, wy);
+                        }
+                    }
+                    lab_mouse_at = comma ? comma + 1 : end;
+                }
+            }
+        }
         uint64_t event_start = plat_time_ns();
         while (plat_sdl_poll(&ev)) {
             if (mn && ev.key && mlj_jukebox_page_active()) {
@@ -5883,6 +6084,21 @@ int main(int argc, char **argv)
                 continue;
             }
             if (ev.mouse && ev.mouse_absolute) {
+                /* The lab menu owns the cursor: route the pointer to it and
+                   suspend the camera wheel. */
+                if (driving == 2 && race_game_ai_lab_panel_open(game)) {
+#ifndef __SWITCH__
+                    float x, y;
+                    int inside = video_window_to_ui(ev.mouse_x, ev.mouse_y, &x, &y);
+                    race_game_lab_pointer(game, inside, x,
+                                          y * 448.f / video_view_height(), ev.mouse_button);
+#endif
+                    continue;
+                }
+                /* An absolute wheel (the ai lab's top view, not relative mode)
+                   still belongs to the camera; forward it before the pointer. */
+                if (driving == 2 && ev.wheel && !race_game_is_paused(game))
+                    race_game_cinematic_mouse(game, 0, 0, ev.wheel);
 #ifndef __SWITCH__
                 if(driving==2 && settings.current.desktop) {
                     float x,y;
@@ -5900,7 +6116,7 @@ int main(int argc, char **argv)
                 goto done;
 
             if (ev.mouse) {
-                if (driving == 2)
+                if (driving == 2 && !race_game_ai_lab_panel_open(game))
                     race_game_cinematic_mouse(game, ev.mouse_x, ev.mouse_y, ev.wheel);
                 continue;
             }
@@ -5922,7 +6138,7 @@ int main(int argc, char **argv)
                     race_game_strike_test(game);
                     continue;
                 }
-                if (!ev.pad && ev.key == SDLK_k) {
+                if (!ev.pad && ev.key == SDLK_k && !race_game_ai_lab_panel_open(game)) {
                     race_game_fail_test(game);
                     continue;
                 }
@@ -7621,6 +7837,44 @@ int main(int argc, char **argv)
                     screenshot(path);
                     printf("strike shot: %s\n", path);
                 }
+            }
+        }
+        { /* dev: freeze at an exact simulation frame (race_game_frames), which
+               is deterministic across builds; the display-frame variant below
+               can drift when pacing steps more than one sim tick per frame. */
+            static int sim_frame_shot_done, sim_frame_shot_hold;
+            const char *sfat = getenv("MOON_RACE_SIM_FRAME_AT");
+            const char *sfshot = getenv("MOON_RACE_SIM_FRAME_SHOT");
+            if (driving == 2 && sfshot && sfat) {
+                unsigned long long now = race_game_frames(game);
+                /* With MOON_RACE_FREEZE_AT the state stops at `now`; wait a
+                   settle window so display-timed HUD smoothing converges. */
+                if (!sim_frame_shot_done && now >= strtoull(sfat, NULL, 10)) {
+                    if (++sim_frame_shot_hold >= 120) {
+                        sim_frame_shot_done = 1;
+                        printf("race sim frame shot: frame %llu\n", now);
+                        screenshot(sfshot);
+                        goto done;
+                    }
+                }
+            }
+        }
+        { /* dev: freeze a normal race at an exact simulation frame so two
+               builds can be compared pixel for pixel. */
+            static unsigned long long race_frames;
+            static int race_frame_shot_done;
+            const char *fshot = getenv("MOON_RACE_FRAME_SHOT");
+            const char *fat = getenv("MOON_RACE_FRAME_AT");
+            if (driving == 2 && fshot && fat) {
+                race_frames++;
+                if (!race_frame_shot_done && race_frames >= strtoull(fat, NULL, 10)) {
+                    race_frame_shot_done = 1;
+                    printf("race frame shot: frame %llu\n", race_frames);
+                    screenshot(fshot);
+                    goto done;
+                }
+            } else if (driving != 2) {
+                race_frames = 0;
             }
         }
         int shot_due = shot != NULL && !app_jukebox_fixture(mn);

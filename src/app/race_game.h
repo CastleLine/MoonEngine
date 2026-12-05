@@ -15,6 +15,30 @@ race_game *race_game_open(const char *disc);
 void race_game_close(race_game *g);
 /* race.field_size for the next menu race (default 6, validated 1..MOON_MAX_CARS). */
 void race_game_set_field_size(int field_size);
+/* --ai-lab: force the assist line, draw the breadcrumb and the debug panel,
+   and take the F5/1..4 keys. Behaviour of a normal race is unchanged. */
+void race_game_set_ai_lab(int on);
+/* --ai-lab-hero <mode>: in an --ai-lab run only, car 0 gets that difficulty
+   (0 vanilla, 1 easy, 2 medium, 3 hard) while the field keeps race.ai_difficulty. */
+void race_game_set_ai_lab_hero(int mode);
+/* The hero mode requested for car 0 in the lab, or -1 when not requested.
+   The HUD needs it because the field mode alone would mislabel car 0. */
+int race_game_ai_lab_hero(void);
+/* 1 while the lab menu (TAB) is open (so mouse-look and free-cam input can
+   be suspended). Normal races always report 0. */
+int race_game_ai_lab_panel_open(const race_game *g);
+/* the simulation frame of the live race (0 before a race exists); read only */
+unsigned race_game_frames(const race_game *g);
+/* Mouse over the lab menu, in the 640x448 canvas; action is the platform's
+   mouse_button (3 a left press). Returns 1 when it consumed the event. */
+int race_game_lab_pointer(race_game *g, int enabled, float x, float y, int action);
+/* --ai-lab-watch <n>: in the lab the HUD, camera and breadcrumb follow car n
+   (default 0, car 0). A normal race is untouched. */
+void race_game_set_ai_lab_watch(int car);
+/* --cam-top / --cam-top-fixed: the lab opens straight in the top camera,
+   following the car or parked over a fixed world point. */
+void race_game_set_ai_cam_top(float height);
+void race_game_set_ai_cam_top_fixed(float x, float z, float height);
 /* Custom Modes: arm elimination on the run after the race is built. */
 void race_game_set_elimination(race_game *g, int on, int thunder);
 int race_game_elimination(const race_game *g);

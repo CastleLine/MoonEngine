@@ -23,7 +23,8 @@
 #include <string.h>
 #include <stdio.h>
 
-enum { CARS = 6, AUDIO_CARS = CARS + 8, BLOCK = 512, VOICES = GT4_SD_VOICES, REVERB = 1 << 17 };
+enum { CARS = 6, AUDIO_CARS = MOON_MAX_CARS, BLOCK = 512, VOICES = GT4_SD_VOICES,
+       REVERB = 1 << 17 };
 struct race_audio {
     gt4_vol *vol;
     gt4_race_effects *effects;
@@ -59,6 +60,7 @@ struct race_audio {
     float camera_eye[3], camera_rows[9];
     int camera_view, have_camera, have_setup;
     int cars, phantoms, playing, frames;
+    int ai_lab; /* --ai-lab: no speed-road-roar ducking, lab only */
     float eye_previous[3];
     int have_eye, camera_cut;
     float second_eye[3], second_rows[9], second_previous[3];
@@ -350,7 +352,7 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
     if (a->phantoms < 0)
         a->phantoms = 0;
     if (a->cars + a->phantoms > AUDIO_CARS)
-        a->phantoms = AUDIO_CARS - a->cars;
+        a->phantoms = AUDIO_CARS - a->cars; /* one bank per slot, up to 100 */
     if (!a->mutex || !a->vol || a->cars < 1 || a->cars > CARS)
         goto fail;
     /* 0033C180 +0x1C..+0x80 restores the complete option jukebox;
@@ -770,7 +772,7 @@ static void tick(race_audio *a, const gt4_race_run *run, const float *eye, const
         static const int engine_order[3] = {0, 1, 2};
         for (int k = 0; k < 3; k++) {
             gt4_car_sound_engine *e = out.engine + engine_order[k];
-            if (k == 1 && video_settings_speed_road_roar()) {
+            if (k == 1 && !a->ai_lab && video_settings_speed_road_roar()) {
                 float roar = 1.f + .35f * video_settings_speed_level();
                 e->left = (int16_t)fminf(32767.f, e->left * roar);
                 e->right = (int16_t)fminf(32767.f, e->right * roar);
@@ -887,6 +889,12 @@ static void music_volume_update(race_audio *a, const gt4_race_run *run)
         gain, gt4_music_fade_gain(GT4_F32(session + 0xd4), GT4_F32(session + 0xd8)), bgm >= 0);
     a->music_volume = (float)gt4_music_gain_q15(gain) / 32768.0f;
     SDL_UnlockMutex(a->mutex);
+}
+
+void race_audio_set_ai_lab(race_audio *a, int on)
+{
+    if (a)
+        a->ai_lab = on != 0;
 }
 
 void race_audio_update(race_audio *a, const gt4_race_run *run, const float *eye, const float *rows,
@@ -1113,7 +1121,7 @@ int race_audio_afterfire(const race_audio *a, unsigned entry, float out[4][3])
         out[k][1] = 1;
         out[k][2] = 0;
     }
-    if (!a || entry >= 6 || !a->exhaust_count[entry])
+    if (!a || entry >= AUDIO_CARS || !a->exhaust_count[entry])
         return 0;
     for (int k = 0; k < 4; k++) {
         const uint8_t *p = a->backfire[entry].b + 0x10 + k * 0x14;
@@ -1128,6 +1136,6 @@ int race_audio_afterfire(const race_audio *a, unsigned entry, float out[4][3])
 }
 void race_audio_set_exhaust_count(race_audio *a, unsigned entry, unsigned count)
 {
-    if (a && entry < 6)
+    if (a && entry < AUDIO_CARS)
         a->exhaust_count[entry] = count;
 }

@@ -2450,6 +2450,22 @@ void race_hud_draw(race_hud *h, const race_hud_state *s, float dt)
     plat_video_set_view(640, 448);
 }
 
+/* --ai-lab: only the position indicator. Every other element (lap word,
+   timer, best/last, map, meters, suggested gear, signals, messages) is
+   skipped, so the lab's HUD filter cannot change a normal race. Lap has
+   its own RACE_DISPLAY_LAP bit and is separable, so it is hidden too. */
+void race_hud_draw_position(race_hud *h, const race_hud_state *s)
+{
+    if (!h || !s)
+        return;
+    hud_y_offset = 0;
+    plat_video_set_view(640, s->split ? GT4_SPLIT_HEIGHT : 480);
+    light = 1;
+    if (!s->license || s->license_rank) /* the lab always keeps the position */
+        draw_rank(h, s->rank, s->split ? &gt4_split_layout[SPLIT_RANK] : &rank_at);
+    plat_video_set_view(640, 448);
+}
+
 /* func_0042DC90 / 0042E160: a paint chip. Its colours are the leading
    ones with bit 24; one fills the box, more split it from the top
    (D_006A4F38: 0, 1/2, 3/4, 7/8, 1) or, with bit 27 of the first, from

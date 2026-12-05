@@ -73,7 +73,50 @@ typedef struct {
     uint32_t phantom_car[MOON_MAX_PHANTOMS];
     char phantom_label[MOON_MAX_PHANTOMS][96];
     int phantom_color[MOON_MAX_PHANTOMS];
+    /* race.ai_difficulty resolved before the field is composed: 0 vanilla,
+       1 easy, 2 medium, 3 hard, 4 ruthless. VANILLA forces the field to the
+       official cars only, before any phantom is built (engine rule). */
+    int ai_difficulty;
 } gt4_race_desc;
+
+/* AI decisions the lab's layer produces. */
+enum {
+    GT4_AI_CRUISE = 0,
+    GT4_AI_FOLLOW,
+    GT4_AI_OVERTAKE,
+    GT4_AI_DEFEND,
+    GT4_AI_ABORT,
+    GT4_AI_LET_LAPPED_BY
+};
+
+/* One car in the awareness table. All values are read from the live model. */
+typedef struct {
+    int id, official, present;
+    uint32_t car;
+    float x, y, z;
+    float speed, heading, lateral, dist, progress;
+    int line;
+    float radius, grip;
+    /* the nearest car ahead (progress gap in metres), and the pair maths */
+    int ahead_id, ahead_lapped;
+    float gap, closing, ttc;
+    /* the nearest car behind, for the defence read */
+    int behind_id;
+    float behind_gap, behind_closing;
+    float look_ahead;
+    /* lateral clearance each side (metres), and the continuous command */
+    float clear_l, clear_r, lateral_cmd;
+    int decision, reason;
+    float margin;
+} gt4_ai_car;
+
+/* The frame's awareness table: every official, phantom and the player, with
+   the pair pass run once (n*(n-1)/2). No allocation per pair. */
+typedef struct {
+    int n, pairs, contact;
+    gt4_ai_car car[MOON_MAX_CARS];
+} gt4_ai_awareness;
+
 
 /* One entrant in the live classification, in place order. id is stable:
    0..cars-1 official, cars.. the phantoms. */
@@ -93,6 +136,17 @@ typedef struct {
 } gt4_race_entrant;
 
 typedef struct gt4_race_run gt4_race_run;
+
+/* Build the awareness table for this frame. Lab only. Returns n. */
+int gt4_race_run_ai_aware(struct gt4_race_run *r, gt4_ai_awareness *out, int aggression);
+/* Look-ahead distance and the line point ahead, scaled with speed. */
+float gt4_race_run_ai_look_ahead(const struct gt4_race_run *r, const gt4_ai_car *c);
+/* The continuous lateral offset chosen for car i. */
+float gt4_race_run_ai_choose_lateral(gt4_ai_awareness *a, int i);
+/* The decision for car i: one of the GT4_AI_* values. Fills reason/margin. */
+int gt4_race_run_ai_decide(gt4_ai_awareness *a, int i, int aggression);
+/* 1 when the last open refused phantoms because the mode was vanilla. */
+int gt4_race_run_phantoms_refused(const struct gt4_race_run *r);
 const gt4_course_gadgets *gt4_race_run_objects(const gt4_race_run *run);
 
 /* The Time Trial's ghost: car 1 drives the best lap again while this is 1
@@ -158,6 +212,20 @@ void gt4_race_run_set_entrant_identity(gt4_race_run *r, int slot, const char *na
                                        uint32_t color);
 /* the simulation frames run so far (read only) */
 unsigned gt4_race_run_frames(const gt4_race_run *r);
+/* The AI difficulty the run is using: 0 vanilla, 1 easy, 2 medium, 3 hard,
+   4 ruthless. Requesting a mode takes effect at the next race start (a new run). */
+int gt4_race_run_ai_difficulty(const gt4_race_run *r);
+void gt4_race_run_set_ai_difficulty(gt4_race_run *r, int mode);
+/* --ai-lab-hero: the same profile mode for car 0 only (0 vanilla, no writes,
+   1..4 easy..ruthless). The field keeps the mode set above. */
+void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode);
+/* --ai-lab: car 0 is driven by the same model as the officials each step,
+   instead of the caller's controller. Lab only; a normal race is untouched.
+   The lab also lifts the session's lap limit so the race never finishes. */
+void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on);
+/* The lap count the race was configured with before the lab lifted it, or
+   0 when the lab has not raised it. Read only. */
+uint32_t gt4_race_run_original_laps(const gt4_race_run *r);
 /* The ghost's best lap (the best-lap replay a Time Trial saves): the
    player's car at the lap's start, the start event's remaining thirds and
    step fraction, the lap's time (the HUD's best lap's unit) and its

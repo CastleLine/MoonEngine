@@ -29,6 +29,10 @@ void video_set_speed_post(int blur, int amount, int vignette)
     (void)amount;
     (void)vignette;
 }
+void video_set_speed_lab(int on)
+{
+    (void)on;
+}
 void moon_vk_gpu_mark(const char *label)
 {
     (void)label;

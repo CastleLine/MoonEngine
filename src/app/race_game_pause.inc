@@ -134,7 +134,100 @@ void race_game_key(race_game *g, int key)
                                                                           : -1);
         return;
     }
+    /* --ai-lab's menu: TAB opens and closes it; Enter applies (the app's
+       Retry path restarts the race), Escape closes without applying. The
+       race keeps running behind the panel; only the input is routed here. */
+    if (g->ai_lab && key == SDLK_TAB) {
+        if (g->lab_panel)
+            lab_close(g);
+        else
+            lab_open(g);
+        return;
+    }
+    if (g->ai_lab && g->lab_panel) {
+        char msg[128];
+        if (key == SDLK_ESCAPE) {
+            lab_close(g);
+            return;
+        }
+        if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+            race_lab_apply(g, msg, sizeof msg);
+            return;
+        }
+        if (key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET) {
+            lab_adjust(g, 0, key == SDLK_RIGHTBRACKET ? 1 : -1);
+            return;
+        }
+        if (key == SDLK_COMMA || key == SDLK_PERIOD) {
+            lab_adjust(g, 1, key == SDLK_PERIOD ? 1 : -1);
+            return;
+        }
+        if (key == SDLK_h || key == SDLK_j) {
+            lab_adjust(g, 2, key == SDLK_j ? 1 : -1);
+            return;
+        }
+        if (key == SDLK_k || key == SDLK_l) {
+            lab_adjust(g, 3, key == SDLK_l ? 1 : -1);
+            return;
+        }
+        /* Up/Down select any row; Left/Right step it. The fixed shortcuts
+           above stay for the original four rows. */
+        if (key == SDLK_UP || key == SDLK_DOWN) {
+            int n = 9;
+            g->lab_row = key == SDLK_DOWN ? (g->lab_row + 1 + n) % n : (g->lab_row - 1 + n) % n;
+            if (g->lab_row < 0)
+                g->lab_row = 0;
+            return;
+        }
+        if ((key == SDLK_LEFT || key == SDLK_RIGHT) && g->lab_row >= 0 &&
+            g->lab_row < 9) {
+            lab_adjust(g, g->lab_row, key == SDLK_RIGHT ? 1 : -1);
+            return;
+        }
+    }
+    if (g->ai_lab && key >= SDLK_1 && key <= SDLK_5) {
+        static const char *const name[5] = {"VANILLA", "EASY", "MEDIUM", "HARD", "RUTHLESS"};
+        g->ai_difficulty = key - SDLK_1; /* 1 VANILLA .. 5 RUTHLESS */
+        video_settings_set_ai_difficulty(g->ai_difficulty);
+        fprintf(stderr, "ai lab: difficulty=%s\n", name[g->ai_difficulty]);
+        return;
+    }
+    if (g->ai_lab && key == SDLK_F5) {
+        static const char *const name[4] = {"chase", "roof", "free", "top"};
+        g->ai_lab_view = (g->ai_lab_view + 1) % 4;
+        g->inspect_on = 0;
+        g->inspect_seeded = 0;
+        if (g->ai_lab_view == AI_LAB_FREE_VIEW) {
+            /* Seed from the live camera on the next update, so no jump. */
+            g->ai_free_seeded = 0;
+            g->ai_free_moved = 0;
+            SDL_SetRelativeMouseMode(SDL_TRUE);
+        } else {
+            if (SDL_GetRelativeMouseMode() && !g->cinema.on)
+                SDL_SetRelativeMouseMode(SDL_FALSE);
+            if (g->ai_lab_view != AI_LAB_TOP_VIEW)
+                g->camera = g->ai_lab_view == 0 ? 1 : 6;
+        }
+        fprintf(stderr, "ai lab: view=%s\n", name[g->ai_lab_view]);
+        if (g->ai_lab_view == AI_LAB_TOP_VIEW)
+            fprintf(stderr, "ai lab: top height=%g\n", g->ai_top_height);
+        return;
+    }
+    if (g->ai_lab && g->ai_lab_view == AI_LAB_TOP_VIEW &&
+        (key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET)) {
+        g->ai_top_height += key == SDLK_RIGHTBRACKET ? AI_LAB_TOP_HEIGHT_STEP
+                                                     : -AI_LAB_TOP_HEIGHT_STEP;
+        if (g->ai_top_height < AI_LAB_TOP_HEIGHT_MIN)
+            g->ai_top_height = AI_LAB_TOP_HEIGHT_MIN;
+        if (g->ai_top_height > AI_LAB_TOP_HEIGHT_MAX)
+            g->ai_top_height = AI_LAB_TOP_HEIGHT_MAX;
+        fprintf(stderr, "ai lab: top height=%g\n", g->ai_top_height);
+        return;
+    }
     if (key == SDLK_ESCAPE) {
+        if (g->ai_lab && g->ai_lab_view == AI_LAB_FREE_VIEW && !g->pause &&
+            SDL_GetRelativeMouseMode())
+            SDL_SetRelativeMouseMode(SDL_FALSE);
         pause_toggle(g);
         return;
     }

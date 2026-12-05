@@ -121,6 +121,17 @@ void race_view_set_assist_source(race_view *v, uint32_t lines, int index);
 /* The line built from the AI course line, cached one course at a time.
    speed_kmh is the player's live speed; it only repaints the ribbon. */
 int race_view_set_assist_line(race_view *v, const char *course, int on, float speed_kmh);
+/* --ai-lab: keep the last 600 poses of the player's car and draw them as a
+   fading ribbon. Off drops the trail and frees nothing until close. */
+void race_view_set_breadcrumb(race_view *v, int on);
+/* --ai-lab-watch: feed the breadcrumb from an explicit pose instead of the
+   car whose pose the scene draws. */
+void race_view_set_crumb_from_pose(race_view *v, int on);
+void race_view_add_breadcrumb(race_view *v, const float pos[3]);
+/* Project a render-frame world point through the live camera into the
+   640x448 display space. 0 when the point is behind the eye. */
+int race_view_world_to_screen(const race_view *v, const float p[3], float *x, float *y,
+                              float *depth);
 int race_view_set_opponents(race_view *v, const char *const *cars, const int *colors, int n);
 /* number of opponent cars (index 5 and up) actually submitted in the last
    scene draw; native phantom field instrumentation */

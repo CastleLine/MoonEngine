@@ -138,6 +138,7 @@ static GLuint scene_fbo, scene_color, scene_depth, scene_tex, scene_resolve;
 static int scene_w, scene_h, scene_samples, scene_active, output_w, output_h;
 static int scene_scale_percent = 100, scene_quality_antialiasing, scene_quality_render_scale;
 static int speed_blur, speed_blur_amount, speed_vignette, speed_post_warned;
+static int speed_lab; /* --ai-lab: kill the sense-of-speed post pass, lab only */
 static float speed_level;
 static GLuint speed_program, speed_fbo, speed_tex, speed_vao, speed_vbo;
 static int speed_tex_w, speed_tex_h;
@@ -1278,6 +1279,11 @@ void video_begin_scene(void)
     scene_active = 1;
 }
 
+void video_set_speed_lab(int on)
+{
+    speed_lab = on != 0;
+}
+
 void video_set_speed_post(int blur, int amount, int vignette)
 {
     speed_blur = blur != 0;
@@ -1371,9 +1377,10 @@ static GLuint speed_post_apply(GLuint source, int w, int h)
     glBindTexture(GL_TEXTURE_2D, source);
     glUniform1i(glGetUniformLocation(speed_program, "tex"), 0);
     glUniform1f(glGetUniformLocation(speed_program, "blur"),
-                speed_blur ? (float)speed_blur_amount / 100.f * .08f * speed_level : 0.f);
+                !speed_lab && speed_blur ? (float)speed_blur_amount / 100.f * .08f * speed_level
+                                         : 0.f);
     glUniform1f(glGetUniformLocation(speed_program, "vignette"),
-                speed_vignette ? speed_level : 0.f);
+                !speed_lab && speed_vignette ? speed_level : 0.f);
     glBindVertexArray(speed_vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -1399,7 +1406,7 @@ void video_end_scene(void)
     if(scene_antialiasing==4)resolved=edge_aa_resolve(resolved,scene_w,scene_h);
 #endif
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
-    if ((speed_blur || speed_vignette) && speed_level > 0.0001f) {
+    if (!speed_lab && (speed_blur || speed_vignette) && speed_level > 0.0001f) {
         moon_vk_gpu_mark("post");
         GLuint posted = speed_post_apply(resolved, scene_w, scene_h);
         if (posted)
@@ -1425,7 +1432,8 @@ void video_end_scene(void)
     GLuint read_fbo = scene_resolve;
     int speed_source = 0;
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
-    if ((speed_blur || speed_vignette) && speed_level > 0.0001f && resolved == speed_tex) {
+    if (!speed_lab && (speed_blur || speed_vignette) && speed_level > 0.0001f &&
+        resolved == speed_tex) {
         if (moon_glMemoryBarrier)
             moon_glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
         glFlush();
@@ -1688,6 +1696,16 @@ int video_window_to_ui(int x, int y, float *u, float *v)
     *u = (x * (float)fb_w / ww - off_x) / scale_x;
     *v = (y * (float)fb_h / wh - off_y) / scale_y;
     return *u >= 0 && *v >= 0 && *u < view_w && *v < view_h;
+}
+
+int video_ui_to_window(float u, float v, int *x, int *y)
+{
+    int ww, wh;
+    SDL_GetWindowSize(plat_sdl_window(), &ww, &wh);
+    if (!x || !y || ww <= 0 || wh <= 0 || fb_w <= 0 || fb_h <= 0) return 0;
+    *x = (int)((u * scale_x + off_x) * (float)ww / fb_w + .5f);
+    *y = (int)((v * scale_y + off_y) * (float)wh / fb_h + .5f);
+    return 1;
 }
 #endif
 

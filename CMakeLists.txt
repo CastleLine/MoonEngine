@@ -219,7 +219,8 @@ add_library(moon_physics STATIC src/core/physics/fpu_env.c src/core/physics/curv
   src/core/physics/ai.c src/core/physics/slip.c
   src/core/physics/wear.c src/core/physics/race.c
   src/core/physics/misc.c src/core/physics/step.c
-  src/core/physics/steer.c src/core/physics/aids.c src/core/physics/race_run.c)
+  src/core/physics/steer.c src/core/physics/aids.c src/core/physics/race_run.c
+  src/core/physics/ai_decision.c)
 target_include_directories(moon_physics PUBLIC src/core/physics)
 # the native race (race_run.c) reads the disc through the core's volume
 target_link_libraries(moon_physics PUBLIC ${MOON_CORE_STACK})
@@ -921,8 +922,14 @@ target_compile_options(bspec_tests PRIVATE $<$<C_COMPILER_ID:MSVC>:/fp:strict>)
 add_executable(phantom_pace_tests tests/physics/phantom_pace_test.c)
 target_link_libraries(phantom_pace_tests PRIVATE moon_physics ${MOON_CORE_STACK})
 target_include_directories(phantom_pace_tests PRIVATE src/core/physics tests/physics)
+
+# Engine rule: VANILLA + phantoms composes the six officials only.
+add_executable(vanilla_phantoms_tests tests/physics/vanilla_phantoms_test.c)
+target_link_libraries(vanilla_phantoms_tests PRIVATE moon_physics ${MOON_CORE_STACK})
+target_include_directories(vanilla_phantoms_tests PRIVATE src/core/physics tests/physics)
 if(MOON_TEST_DISC)
   add_test(NAME phantom_pace COMMAND phantom_pace_tests "${MOON_TEST_DISC}")
+  add_test(NAME vanilla_phantoms COMMAND vanilla_phantoms_tests "${MOON_TEST_DISC}")
 endif()
 if(MOON_TEST_DISC)
   add_test(NAME bspec_driver COMMAND bspec_tests "${MOON_TEST_DISC}")

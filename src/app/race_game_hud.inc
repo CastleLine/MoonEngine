@@ -177,6 +177,370 @@ static void split_hud(race_game *g, double dt)
     draw_pause(g, dt);
 }
 
+/* --ai-lab's calculation log: append one real model reading. The ring is
+   drawn oldest-first, newest at the bottom; each new line resets its own
+   fade and the older ones keep decaying in draw_lab_log. */
+static void lab_log_add(race_game *g, const char *text)
+{
+    int i;
+    if (!g || !text)
+        return;
+    /* identical readings must not fill the ring: refresh the last line's
+       fade instead of pushing a duplicate. */
+    if (g->lab_log_n > 0) {
+        int last = (g->lab_log_head + 4) % 5;
+        if (strcmp(g->lab_log[last].text, text) == 0) {
+            g->lab_log[last].alpha = 1.f;
+            return;
+        }
+    }
+    i = g->lab_log_head;
+    snprintf(g->lab_log[i].text, sizeof g->lab_log[i].text, "%s", text);
+    g->lab_log[i].alpha = 1.f;
+    g->lab_log_head = (i + 1) % 5;
+    if (g->lab_log_n < 5)
+        g->lab_log_n++;
+    if (getenv("MOON_AI_LAB_TRACE"))
+        fprintf(stderr, "ai log: %s\n", text);
+}
+
+/* A dark rounded-ish box: two crossed rectangles give the corners a
+   chamfer without a texture. */
+static void lab_round_rect(float x, float y, float w, float h, const uint8_t c[4])
+{
+    const float r = 8.f;
+    plat_draw_quad(NULL, x + r, y, w - 2 * r, h, 0, 0, 1, 1, c);
+    plat_draw_quad(NULL, x, y + r, w, h - 2 * r, 0, 0, 1, 1, c);
+}
+
+static void lab_fit(race_hud *h, const char *spec, const char *s, float maxw, char *out,
+                    size_t n)
+{
+    size_t len = strlen(s);
+    if (len >= n)
+        len = n - 1;
+    while (len > 0) {
+        memcpy(out, s, len);
+        out[len] = 0;
+        if (race_hud_text_width(h, spec, out) <= maxw)
+            return;
+        len--;
+    }
+    out[0] = 0;
+}
+
+static void lab_draw_cursor(float x, float y)
+{
+    static const uint8_t black[4] = {0, 0, 0, 255};
+    static const uint8_t white[4] = {255, 255, 255, 255};
+    plat_draw_quad(NULL, x - 10.f, y - 1.5f, 20.f, 3.f, 0, 0, 1, 1, black);
+    plat_draw_quad(NULL, x - 1.5f, y - 10.f, 3.f, 20.f, 0, 0, 1, 1, black);
+    plat_draw_quad(NULL, x - 8.f, y - .5f, 16.f, 1.f, 0, 0, 1, 1, white);
+    plat_draw_quad(NULL, x - .5f, y - 8.f, 1.f, 16.f, 0, 0, 1, 1, white);
+}
+
+/* The lab menu. The list names are the disc's own labels; the geometry
+   comes from lab_layout_get(), the same table the mouse hit test reads. */
+static void draw_lab_panel(race_game *g)
+{
+    static const char *const mode[5] = {"vanilla", "easy", "medium", "hard", "ruthless"};
+    static const char *const label[LAB_ROWS] = {"TRACK", "CAR", "HERO", "OPPONENTS", "MODE",
+                                                "AGGRESSION", "PHANTOMS", "CALC LOG", "ACT LOG"};
+    static const uint8_t border[4] = {92, 120, 156, 255};
+    static const uint8_t panel[4] = {12, 16, 24, 238};
+    static const uint8_t hover[4] = {44, 74, 112, 245};
+    static const uint8_t btn[4] = {34, 44, 62, 255};
+    static const uint8_t btn_hot[4] = {70, 112, 168, 255};
+    static const uint8_t white[4] = {255, 255, 255, 255};
+    static const uint8_t dim[4] = {186, 216, 232, 255};
+    const char *value[LAB_ROWS];
+    char fit[LAB_ROWS][64], num[32];
+    lab_layout l;
+    if (!g || !g->lab_panel || !g->hud)
+        return;
+    race_lab_lists_load(g);
+    lab_layout_get(&l);
+    value[0] = g->lab_track >= 0 && g->lab_track < g->lab_track_count
+                   ? g->lab_tracks[g->lab_track]
+                   : "-";
+    value[1] = g->lab_car >= 0 && g->lab_car < g->lab_car_count ? g->lab_cars[g->lab_car] : "-";
+    value[2] = mode[g->lab_hero >= 0 && g->lab_hero < 5 ? g->lab_hero : 0];
+    value[3] = mode[g->lab_opponents >= 0 && g->lab_opponents < 5 ? g->lab_opponents : 0];
+    value[4] = mode[g->lab_mode >= 0 && g->lab_mode < 5 ? g->lab_mode : 0];
+    snprintf(num, sizeof num, "%d", g->lab_aggression);
+    value[5] = num;
+    if (g->lab_opponents == 0) {
+        value[6] = "0  (vanilla)";
+    } else {
+        snprintf(num, sizeof num, "%d", g->lab_phantoms);
+        value[6] = num;
+    }
+    value[7] = g->lab_calc_on ? "on" : "off";
+    value[8] = g->lab_act_on ? "on" : "off";
+    /* border, then the dark body inset by 2 */
+    lab_round_rect(l.x, l.y, l.w, l.h, border);
+    lab_round_rect(l.x + 2.f, l.y + 2.f, l.w - 4.f, l.h - 4.f, panel);
+    race_hud_text(g->hud, "hm_16#1*105,105", l.x + l.w * .5f, l.y + 14.f, 0xf, white, "AI LAB");
+    race_hud_text(g->hud, "hm_16#1*72,72", l.x + l.w * .5f, l.y + 28.f, 0xf, dim,
+                  "Tab close   Enter apply");
+    for (int i = 0; i < LAB_ROWS; i++) {
+        float top = l.row_top[i], mid = top + l.row_h * .5f;
+        int greyed = i == 6 && g->lab_opponents == 0;
+        if (i == g->lab_row)
+            lab_round_rect(l.x + 8.f, top + 1.f, l.w - 16.f, l.row_h - 2.f, hover);
+        race_hud_text(g->hud, "hm_16#1*72,72", l.x + 12.f, mid, 0xc, greyed ? dim : white,
+                      label[i]);
+        float lw = race_hud_text_width(g->hud, "hm_16#1*72,72", label[i]);
+        float start = l.x + 18.f + lw + 12.f, end = l.arrow_l - 10.f;
+        if (start > end)
+            start = end;
+        lab_fit(g->hud, "hm_16#1*72,72", value[i], end - start, fit[i], sizeof fit[i]);
+        race_hud_text(g->hud, "hm_16#1*72,72", (start + end) * .5f, mid, 0xf,
+                      (i == g->lab_row || !greyed) ? (i == g->lab_row ? white : dim) : dim,
+                      fit[i]);
+        race_hud_text(g->hud, "hm_16#1*72,72", l.arrow_l + l.arrow_w * .5f, mid, 0xf,
+                      greyed ? dim : white, "<");
+        race_hud_text(g->hud, "hm_16#1*72,72", l.arrow_r + l.arrow_w * .5f, mid, 0xf,
+                      greyed ? dim : white, ">");
+    }
+    lab_round_rect(l.apply_x, l.apply_y, l.apply_w, l.apply_h,
+                   g->lab_button == 0 ? btn_hot : btn);
+    race_hud_text(g->hud, "hm_16#1*66,66", l.apply_x + l.apply_w * .5f,
+                  l.apply_y + l.apply_h * .5f, 0xf, white, "APPLY + RESTART");
+    lab_round_rect(l.close_x, l.close_y, l.close_w, l.close_h,
+                   g->lab_button == 1 ? btn_hot : btn);
+    race_hud_text(g->hud, "hm_16#1*66,66", l.close_x + l.close_w * .5f,
+                  l.close_y + l.close_h * .5f, 0xf, white, "CLOSE");
+    if (g->lab_mouse_seen)
+        lab_draw_cursor(g->lab_mouse_x, g->lab_mouse_y);
+}
+
+/* --ai-lab's ACT log: the words, newest at the bottom, emitted only when the
+   decision actually changes. */
+static void lab_act_add(race_game *g, const char *text)
+{
+    int i;
+    if (!g || !text)
+        return;
+    if (g->lab_act_n > 0) {
+        int last = (g->lab_act_head + 4) % 5;
+        if (strcmp(g->lab_act[last].text, text) == 0) {
+            g->lab_act[last].alpha = 1.f;
+            return;
+        }
+    }
+    i = g->lab_act_head;
+    snprintf(g->lab_act[i].text, sizeof g->lab_act[i].text, "%s", text);
+    g->lab_act[i].alpha = 1.f;
+    g->lab_act_head = (i + 1) % 5;
+    if (g->lab_act_n < 5)
+        g->lab_act_n++;
+    if (getenv("MOON_AI_LAB_TRACE"))
+        fprintf(stderr, "ai act: %s\n", text);
+}
+
+static const gt4_race_run *g_lab_aware_run;
+static gt4_ai_awareness g_lab_aware;
+
+/* Turn this frame's decisions into words. Every car is considered so the
+   field-wide mode reads the same for officials and phantoms; the ring keeps
+   the last five lines no matter how large the field is. */
+static void lab_act_from_aware(race_game *g)
+{
+    int n = g_lab_aware.n;
+    for (int i = 0; i < n; i++) {
+        const gt4_ai_car *c = &g_lab_aware.car[i];
+        int prev, prev_target;
+        char text[128];
+        if (!c->present)
+            continue;
+        prev = g->lab_ai_prev_decision[i];
+        prev_target = g->lab_ai_prev_target[i];
+        if (c->ahead_id != prev_target && c->ahead_id >= 0) {
+            snprintf(text, sizeof text, "see car %d ahead (gap %.0fm)", c->ahead_id, c->gap);
+            lab_act_add(g, text);
+        }
+        if (c->decision != prev) {
+            const char *side = c->lateral_cmd >= 0.f ? "right" : "left";
+            if (c->decision >= 0 && c->decision < 6)
+                g->lab_act_count[c->decision]++;
+            switch (c->decision) {
+            case GT4_AI_OVERTAKE:
+                snprintf(text, sizeof text, "predict car %d closing %.0f km/h",
+                         c->ahead_id, c->closing * 3.6f);
+                lab_act_add(g, text);
+                snprintf(text, sizeof text, "OVERTAKE decided: %s side, clear %.1fm", side,
+                         c->margin);
+                lab_act_add(g, text);
+                lab_act_add(g, "committed before braking zone");
+                break;
+            case GT4_AI_DEFEND:
+                lab_act_add(g, "DEFEND: covering inside, one move");
+                break;
+            case GT4_AI_ABORT:
+                snprintf(text, sizeof text, "ABORT pass: clearance %.1fm < floor", c->margin);
+                lab_act_add(g, text);
+                break;
+            case GT4_AI_FOLLOW:
+                snprintf(text, sizeof text, "FOLLOW car %d (gap %.0fm)", c->ahead_id, c->gap);
+                lab_act_add(g, text);
+                break;
+            case GT4_AI_LET_LAPPED_BY:
+                snprintf(text, sizeof text, "LET LAPPED BY car %d", c->behind_id);
+                lab_act_add(g, text);
+                break;
+            default:
+                break;
+            }
+        }
+        g->lab_ai_prev_decision[i] = c->decision;
+        g->lab_ai_prev_target[i] = c->ahead_id;
+    }
+}
+
+/* --ai-lab's CALC log: the arithmetic in front of the reader, one line per
+   decision frame, newest at the bottom, no prose. */
+static void draw_lab_calc(race_game *g, double dt)
+{
+    static const uint8_t panel[4] = {0, 0, 0, 175};
+    static const uint8_t bright[4] = {230, 255, 240, 255};
+    const gt4_ai_car *c;
+    float mu, radius, accel, v, brake_at, ttc, gap, x, y0;
+    char text[192];
+    int watch = watched_car(g);
+    if (!g || !g->ai_lab || !g->run || !g->hud || g->split || !g->lab_calc_on)
+        return;
+    if (g->lab_panel)
+        return;
+    for (int i = 0; i < 5; i++)
+        if (g->lab_log[i].alpha > 0.f)
+            g->lab_log[i].alpha = fmaxf(.45f, g->lab_log[i].alpha - (float)dt * .18f);
+    if (watch < 0 || watch >= g_lab_aware.n)
+        return;
+    c = &g_lab_aware.car[watch];
+    if (!c->present)
+        return;
+    radius = c->radius > .1f ? c->radius : 0.f;
+    accel = c->grip > .01f ? c->grip : 9.81f;
+    mu = accel / 9.81f;
+    v = radius > .1f ? sqrtf(accel * radius) : c->speed;
+    brake_at = accel > .01f ? v * v / (2.f * accel) : 0.f;
+    ttc = c->ttc;
+    gap = c->gap;
+    g->lab_log_frame++;
+    if (g->lab_log_src != watch) {
+        g->lab_log_src = watch;
+        g->lab_log_n = g->lab_log_head = 0;
+    }
+    if (g->lab_log_frame % 6 == 0) {
+        snprintf(text, sizeof text,
+                 "grip=%.2f R=%.0f v=sqrt(ugR)=%.1fm/s brake_at=%.0fm ttc=%.1fs gap=%.1fm "
+                 "clear_L=%.1fm clear_R=%.1fm",
+                 mu, radius, v, brake_at, ttc, gap, c->clear_l, c->clear_r);
+        lab_log_add(g, text);
+    }
+    x = 6.f;
+    y0 = 64.f;
+    if (g->lab_log_n > 0)
+        plat_draw_quad(NULL, x, y0, 288.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+    for (int k = 0; k < g->lab_log_n; k++) {
+        int i = (g->lab_log_head - g->lab_log_n + k + 5) % 5;
+        uint8_t col[4] = {bright[0], bright[1], bright[2],
+                          (uint8_t)(255.f * g->lab_log[i].alpha)};
+        race_hud_text(g->hud, "hm_16#1*84,84", x + 4.f, y0 + 3.f + k * 15.f, 4, col,
+                      g->lab_log[i].text);
+    }
+}
+
+static void draw_lab_act(race_game *g, double dt)
+{
+    static const uint8_t panel[4] = {0, 0, 0, 175};
+    static const uint8_t bright[4] = {220, 236, 255, 255};
+    float x = 360.f, y0 = 64.f;
+    if (!g || !g->ai_lab || !g->hud || g->split || !g->lab_act_on || g->lab_panel)
+        return;
+    for (int i = 0; i < 5; i++)
+        if (g->lab_act[i].alpha > 0.f)
+            g->lab_act[i].alpha = fmaxf(.45f, g->lab_act[i].alpha - (float)dt * .18f);
+    if (g->lab_act_n > 0)
+        plat_draw_quad(NULL, x, y0, 274.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+    for (int k = 0; k < g->lab_act_n; k++) {
+        int i = (g->lab_act_head - g->lab_act_n + k + 5) % 5;
+        uint8_t col[4] = {bright[0], bright[1], bright[2],
+                          (uint8_t)(255.f * g->lab_act[i].alpha)};
+        race_hud_text(g->hud, "hm_16#1*78,78", x + 4.f, y0 + 3.f + k * 15.f, 4, col,
+                      g->lab_act[i].text);
+    }
+}
+
+/* Stage 1 evidence and the panel/log overlays. The lap limit was lifted in
+   gt4_race_run_set_ai_lab_drive; this logs the configured count and the
+   live lap count once a race second, proving the field passes it without a
+   finish. It draws the menu and both logs. */
+static void draw_ai_lab(race_game *g, double dt)
+{
+    if (!g || !g->ai_lab || !g->run)
+        return;
+    if (g->lab_calc_on || g->lab_act_on) {
+        if (g_lab_aware_run != g->run) {
+            g_lab_aware_run = g->run;
+            for (int i = 0; i < MOON_MAX_CARS; i++)
+                g->lab_ai_prev_decision[i] = g->lab_ai_prev_target[i] = -1;
+        }
+        gt4_race_run_ai_aware(g->run, &g_lab_aware, g->lab_aggression);
+        g->lab_contact_now = g_lab_aware.contact;
+        if (g->lab_contact_now)
+            g->lab_contact_frames++;
+        if (g->lab_act_on)
+            lab_act_from_aware(g);
+    }
+    {
+        unsigned f = gt4_race_run_frames(g->run), second = f / 60u;
+        if (second != g->lab_log_second) {
+            g->lab_log_second = second;
+            if (getenv("MOON_AI_LAB_TRACE")) {
+                uint32_t cond = gt4_race_run_conductor(g->run);
+                int cars = gt4_race_run_cars(g->run);
+                int order[MOON_MAX_CARS];
+                int n = cars < MOON_MAX_CARS ? cars : MOON_MAX_CARS;
+                char laps[160] = {0}, ord[160] = {0};
+                for (int i = 0; i < n; i++) {
+                    uint32_t c = gt4_race_run_car(g->run, i);
+                    char one[32];
+                    snprintf(one, sizeof one, "%s%d", i ? "," : "",
+                             (int)(int16_t)GT4_U16(c + CAR_POSITION + CAR_BLOCK_LAP_COUNT));
+                    strncat(laps, one, sizeof laps - strlen(laps) - 1);
+                    order[i] = (int)GT4_U8(cond + CONDUCTOR_FIELD_POSITION_ORDER_U +
+                                           (uint32_t)i * 4);
+                    snprintf(one, sizeof one, "%s%d", i ? "," : "", order[i]);
+                    strncat(ord, one, sizeof ord - strlen(ord) - 1);
+                }
+                {
+                    uint32_t race = GT4_U32(cond);
+                    fprintf(stderr,
+                            "ai lab lap: t=%.1fs official_laps=[%s] course_laps=%u "
+                            "session_laps=%u player_finished=%.1f run_finished=%d order=[%s] "
+                            "hero=%d field=%d pairs=%d contact=%d contact_frames=%d "
+                            "act[cruise=%d follow=%d overtake=%d defend=%d abort=%d let=%d]\n",
+                            (double)f / 60.0, laps, gt4_race_run_original_laps(g->run),
+                            race ? GT4_U32(race) : 0, g->finished,
+                            gt4_race_run_finished(g->run), ord, ai_hero_request,
+                            g->ai_difficulty, g_lab_aware.pairs, g->lab_contact_now,
+                            g->lab_contact_frames, g->lab_act_count[0],
+                            g->lab_act_count[1], g->lab_act_count[2], g->lab_act_count[3],
+                            g->lab_act_count[4], g->lab_act_count[5]);
+                }
+            }
+        }
+    }
+    if (!g->hud)
+        return;
+    draw_lab_panel(g);
+    draw_lab_calc(g, dt);
+    draw_lab_act(g, dt);
+}
+
+
 void race_game_draw_hud(race_game *g, double dt)
 {
     gt4_race_hud r;
@@ -216,7 +580,7 @@ void race_game_draw_hud(race_game *g, double dt)
         g->hud = race_hud_open(g->vol);
         race_hud_set_icon(g->hud, hud_icon, g);
     }
-    {
+    if (!g->ai_lab) { /* the lab's HUD filter hides the music plate too */
         char title[96], artist[96];
         if (race_audio_music_title(g->audio, title, sizeof title, artist, sizeof artist)) {
             static char last[96];
@@ -234,7 +598,7 @@ void race_game_draw_hud(race_game *g, double dt)
     }
     /* 0039CDF0/0039EC40: a change of watched entry queues the replay name.
        Presentation alone reads the option word; the simulation is untouched. */
-    if (g->hud) {
+    if (g->hud && !g->ai_lab) {
         int watched = watched_car(g);
         race_hud_draw_car_name(g->hud, watched >= 0 && watched < 6 ? g->hud_names[watched] : "",
                                watched, g->replaying ? (g->rmode == 0 ? 4 : g->rmode == 1 ? 3 : 2) : 0,
@@ -389,7 +753,11 @@ void race_game_draw_hud(race_game *g, double dt)
                               race_bspec_light(g->bspec_ui));
         plat_video_set_view(640, 448);
     } else {
-        race_hud_draw(g->hud, &s, g->pause ? 0.f : (float)dt); /* held with the race */
+        if (g->ai_lab)
+            race_hud_draw_position(g->hud, &s); /* the lab keeps position only */
+        else
+            race_hud_draw(g->hud, &s, g->pause ? 0.f : (float)dt); /* held with the race */
+        draw_ai_lab(g, dt);
         {
             gt4_elimination_hud eh;
             if (gt4_race_run_elimination_hud(g->run, &eh)) {
@@ -473,8 +841,10 @@ void race_game_draw_hud(race_game *g, double dt)
             plat_video_set_view(640, 448);
         }
     }
-    /* the results, from the player's finish (ResultArcade's movie) */
-    if (r.finished && !g->replaying && g->mission_presentation < GT4_MISSION_RETURN)
+    /* the results, from the player's finish (ResultArcade's movie). The
+       lab's race never finishes, so it never opens a results board. */
+    if (!g->ai_lab && r.finished && !g->replaying &&
+        g->mission_presentation < GT4_MISSION_RETURN)
         draw_result(g, s.cars, dt);
     if (g->replaying) {
         replay_opening(g);

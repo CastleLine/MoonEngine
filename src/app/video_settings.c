@@ -220,6 +220,30 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
     s->current.assist_line = moon_options_int(&s->store, "tweaks.assist_line", 0, 0, 1);
     s->current.phantom_opponents = moon_options_int(&s->store, "race.phantoms", 0, 0, 1);
     {
+        const char *raw = moon_options_get(&s->store, "race.ai_difficulty", "vanilla");
+        int mode = 0;
+        if (raw) {
+            if (!strcmp(raw, "easy") || !strcmp(raw, "Easy"))
+                mode = 1;
+            else if (!strcmp(raw, "medium") || !strcmp(raw, "Medium"))
+                mode = 2;
+            else if (!strcmp(raw, "hard") || !strcmp(raw, "Hard"))
+                mode = 3;
+            else if (!strcmp(raw, "ruthless") || !strcmp(raw, "Ruthless"))
+                mode = 4;
+        }
+        s->current.ai_difficulty = mode;
+    }
+    /* Engine rule at options load: VANILLA means GT4 untouched, phantoms are
+       ours. Refuse once, visibly, and keep the six officials. */
+    if (s->current.phantom_opponents && s->current.ai_difficulty == 0) {
+        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
+        s->current.phantom_opponents = 0;
+        /* the rest of the app reads race.phantoms straight from the store,
+           so the refusal must reach it too, not only the loaded struct */
+        moon_options_set(&s->store, "race.phantoms", "0");
+    }
+    {
         const char *raw = moon_options_get(&s->store, "race.field_size", "");
         int field_size = MOON_CONDUCTOR_CARS;
         if (raw && *raw) {
@@ -392,6 +416,13 @@ static void save(video_settings *s)
             snprintf(text_value, sizeof text_value, "%d", tweak_values[i]);
             moon_options_set(&s->store, tweak_keys[i], text_value);
         }
+        { /* the stored name is lower-case, as the file's other words are */
+            static const char *const name[5] = {"vanilla", "easy", "medium", "hard", "ruthless"};
+            moon_options_set(&s->store, "race.ai_difficulty",
+                             name[v->ai_difficulty >= 0 && v->ai_difficulty < 5
+                                      ? v->ai_difficulty
+                                      : 0]);
+        }
         moon_options_set(&s->store, "integrations.discord_presence",
                          v->discord_presence ? "1" : "0");
     }
@@ -465,6 +496,7 @@ enum {
     VS_SKIP_INTRO,
     VS_ASSIST_LINE,
     VS_PHANTOM_OPPONENTS,
+    VS_AI_DIFFICULTY,
     VS_FIELD_SIZE,
     VS_PREVIEW_MODE,
     VS_COUNT
@@ -487,6 +519,7 @@ static const char *const vs_fps[] = {"Off", "30 FPS", "60 FPS", "72 FPS", "120 F
                                      "144 FPS", "165 FPS", "240 FPS", "Match Display"};
 static const int vs_fps_values[] = {0, 30, 60, 72, 120, 144, 165, 240, 1000};
 static const char *const vs_off_on[] = {"Off", "On"};
+static const char *const vs_ai_difficulty[] = {"Vanilla", "Easy", "Medium", "Hard", "Ruthless"};
 static const char *const vs_api[] = {"OpenGL", "Vulkan"};
 static const char *const vs_mode[] = {"Windowed", "Full Screen"};
 static const char *const vs_size[] = {"1280 x 720",  "1280 x 960",  "1600 x 900",
@@ -598,6 +631,7 @@ static const video_setting_info vs_info_values[VS_COUNT] = {
     {"Tweaks","Skip Intro","Skip the GT splash and the opening movie; boot straight to the main menu.",2,vs_off_on},
     {"Tweaks","Assist Line","Racing line with braking zones on every track and race.",2,vs_off_on},
     {"Tweaks","Phantom Opponents","Off is the original six-car race. On adds extra cars in a second conductor; they can win.",2,vs_off_on},
+    {"Tweaks","AI Difficulty","Vanilla is GT4's own AI. Easy/Medium/Hard/Ruthless scale five measured driver-profile fields and add awareness, passing and defence; no physics or car is changed.",5,vs_ai_difficulty},
     {"Tweaks","Field Size","Total cars when Phantom Opponents is on, including the player's six-car conductor.",0,NULL},
     {"Interface","Preview Mode","Before & After compares two clips. Benchmark shows the live scene and current FPS.",2,vs_preview_mode},
 };
@@ -772,6 +806,8 @@ int video_setting_get(const video_settings *s, int i)
     case VS_ASSIST_LINE: return v->assist_line;
     case VS_PREVIEW_MODE: return v->preview_mode != 0;
     case VS_PHANTOM_OPPONENTS: return v->phantom_opponents != 0;
+    case VS_AI_DIFFICULTY:
+        return v->ai_difficulty >= 0 && v->ai_difficulty < 4 ? v->ai_difficulty : 0;
     case VS_FIELD_SIZE: {
         int n = v->field_size - MOON_CONDUCTOR_CARS;
         if (n < 0)
@@ -829,6 +865,7 @@ void video_setting_set(video_settings *s, int i, int value)
     case VS_SKIP_INTRO: v->skip_intro=value!=0; break;
     case VS_ASSIST_LINE: v->assist_line=value!=0; break;
     case VS_PHANTOM_OPPONENTS: v->phantom_opponents=value!=0; break;
+    case VS_AI_DIFFICULTY: v->ai_difficulty = value >= 0 && value < 5 ? value : 0; break;
     case VS_FIELD_SIZE: v->field_size=MOON_CONDUCTOR_CARS + value; break;
     case VS_DISCORD: v->discord_presence=value!=0; break;
     case VS_SAVE_TOOLS: v->save_tools=value; break;
@@ -1033,7 +1070,7 @@ static void read_draft(video_settings *s)
     v->save_tools=s->choices[32]->focus_index;
     v->graphics_swap = s->choices[37]->focus_index;
     v->night_sky = s->choices[40]->focus_index;
-    v->shadow_filter = s->choices[56]->focus_index;
+    v->shadow_filter = s->choices[57]->focus_index;
     v->car_lamps = s->choices[39]->focus_index;
     v->controller_tiles = s->choices[38]->focus_index;
 #endif
@@ -1092,6 +1129,7 @@ static void read_draft(video_settings *s)
     v->skip_intro = s->choices[52]->focus_index;
     v->assist_line = s->choices[53]->focus_index;
     v->phantom_opponents = s->choices[tweak_row_index(VS_PHANTOM_OPPONENTS)]->focus_index;
+    v->ai_difficulty = s->choices[tweak_row_index(VS_AI_DIFFICULTY)]->focus_index;
     v->field_size = MOON_CONDUCTOR_CARS + s->choices[tweak_row_index(VS_FIELD_SIZE)]->focus_index;
 #endif
     v->compact_cars = s->choices[16]->focus_index;
@@ -1185,7 +1223,7 @@ static int changed(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *
         s->choices[24]->focus_index = enhanced * 2;
         s->choices[25]->focus_index = enhanced;
         s->choices[26]->focus_index=enhanced;s->choices[27]->focus_index=enhanced?24:5;s->choices[28]->focus_index=enhanced;s->choices[29]->focus_index=enhanced;s->choices[30]->focus_index=0;s->choices[33]->focus_index=enhanced;
-        s->choices[56]->focus_index = preset==2;
+        s->choices[57]->focus_index = preset==2;
         s->choices[42]->focus_index=enhanced;s->choices[43]->focus_index=enhanced?4:0;
         s->choices[44]->focus_index=enhanced;s->choices[45]->focus_index=enhanced;
         s->choices[46]->focus_index=enhanced;s->choices[47]->focus_index=enhanced;
@@ -1386,7 +1424,7 @@ static int focus(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     (void)argv;
     video_settings *s = data;
     ui_widget *w = ah_host_data(self);
-    if (w == s->rows[58]) {
+    if (w == s->rows[59]) {
         ui_set_tooltips(s->page, "Download songs or playlists from the internet into your Music folder.");
         *ret = ah_int(2);
         return 0;
@@ -1879,6 +1917,8 @@ static int enter(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     s->choices[52]->focus_index = s->current.skip_intro;
     s->choices[53]->focus_index = s->current.assist_line;
     s->choices[tweak_row_index(VS_PHANTOM_OPPONENTS)]->focus_index = s->current.phantom_opponents;
+    s->choices[tweak_row_index(VS_AI_DIFFICULTY)]->focus_index =
+        video_setting_get(s, VS_AI_DIFFICULTY);
     s->choices[tweak_row_index(VS_FIELD_SIZE)]->focus_index = video_setting_get(s, VS_FIELD_SIZE);
 #endif
     s->choices[7]->focus_index = s->current.desktop;
@@ -1896,7 +1936,7 @@ static int enter(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     s->choices[36]->focus_index = video_setting_get(s, VS_JUKEBOX_GROUPS);
     s->choices[37]->focus_index = s->current.graphics_swap;
     s->choices[40]->focus_index=s->current.night_sky;
-    s->choices[56]->focus_index=s->current.shadow_filter;
+    s->choices[57]->focus_index=s->current.shadow_filter;
     s->choices[39]->focus_index = s->current.car_lamps;
     s->choices[38]->focus_index = s->current.controller_tiles;
 #endif
@@ -2277,7 +2317,7 @@ void video_settings_attach(video_settings *s, menu *m)
 #endif
     for (int i = 0; i < rows; i++) {
         /* row 41 of the list is Shadow Filter, kept after the Tweaks rows 41..55 */
-        const int at = i < 41 ? i : i == 41 ? 56 : i == 42 ? 57 : 58;
+        const int at = i < 41 ? i : i == 41 ? 57 : i == 42 ? 58 : 59;
         ui_widget *w = ui_widget_copy(ui, sample);
         w->name = names[i];
 #ifndef __SWITCH__
@@ -2306,7 +2346,7 @@ void video_settings_attach(video_settings *s, menu *m)
         }
 #endif
         values(ui, choice, lists[i], counts[i]);
-        if (at == 58) {
+        if (at == 59) {
             choice->insensitive = 1;
             w->has_focus_override = 1;
             w->focus_override = 1;
@@ -2522,6 +2562,28 @@ int video_settings_assist_line(void)
     if (test)
         return atoi(test) != 0;
     return settings_active ? settings_active->current.assist_line : 0;
+}
+int video_settings_ai_difficulty(void)
+{
+    return settings_active && settings_active->current.ai_difficulty >= 0 &&
+                   settings_active->current.ai_difficulty < 5
+               ? settings_active->current.ai_difficulty
+               : 0;
+}
+void video_settings_set_ai_difficulty(int mode)
+{
+    if (!settings_active)
+        return;
+    if (mode < 0)
+        mode = 0;
+    else if (mode > 4)
+        mode = 4;
+    settings_active->current.ai_difficulty = mode;
+    {
+        static const char *const name[5] = {"vanilla", "easy", "medium", "hard", "ruthless"};
+        moon_options_set(&settings_active->store, "race.ai_difficulty", name[mode]);
+        moon_options_save(&settings_active->store);
+    }
 }
 int video_settings_field_size_warning(int field_size)
 {
