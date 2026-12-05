@@ -123,6 +123,10 @@ int gt4_race_run_ai_decide(gt4_ai_awareness *a, int i, int aggression)
             /* A6: a lapped car is not a rival; pass it and continue. */
             decision = side_clear > floor_clear ? GT4_AI_OVERTAKE : GT4_AI_FOLLOW;
             reason = 5;
+        } else if (c->gap < 15.f && c->closing <= .05f) {
+            decision = GT4_AI_FOLLOW; /* A5: close and not closing */
+            reason = 3;
+            margin = c->gap;
         } else if ((c->closing > .05f || c->gap < 25.f) && c->gap < 45.f) {
             if (side_clear > floor_clear) {
                 decision = GT4_AI_OVERTAKE; /* B3: on the straight, before braking */

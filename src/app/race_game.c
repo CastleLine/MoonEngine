@@ -119,7 +119,7 @@ int race_game_ai_lab_hero(void)
 
 void race_game_set_ai_lab_hero(int mode)
 {
-    ai_hero_request = mode >= 0 && mode < 4 ? mode : -1;
+    ai_hero_request = mode >= 0 && mode <= 4 ? mode : -1;
 }
 void race_game_set_ai_lab_watch(int car)
 {

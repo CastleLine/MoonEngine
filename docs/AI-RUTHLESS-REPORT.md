@@ -90,6 +90,24 @@ only bites from 33 cars (observed `want=33` refusal).
 mouse/arrows, PHANTOMS locked under VANILLA. Apply restarts with the new set
 (`src/app/race_game.c:1550`, `:1580`).
 
+## 5b. Audit fixes after 6a67155
+
+- Hero mode accepts RUTHLESS: `src/app/race_game.c:122` now uses `mode <= 4`.
+  Proof from `/tmp/hero_ruthless.log`: `ai diff: car=0 mode=RUTHLESS` and
+  `ai lab: hero=ruthless field=vanilla`.
+- FOLLOW is reachable again: `src/core/physics/ai_decision.c:126` handles a
+  close car that is not closing before the overtake branch; OVERTAKE/ABORT are
+  unchanged. 60 s counters: 12-car RUTHLESS `follow=98`, 6-car RUTHLESS
+  `follow=25`, 6-car EASY `follow=24`.
+- ACT decisions name the actor: `src/app/race_game_hud.inc:372-395` prefixes
+  every decision line with `car N:`. Sample:
+  `ai act: car 0: OVERTAKE decided: right side, clear 6.0m`.
+- Contact stayed 0 in all three runs: 12-car RUTHLESS / 6-car RUTHLESS /
+  6-car EASY, `contact_frames=0`.
+
+Evidence: `/tmp/ruthless12_final.log`, `/tmp/ruthless6_final.log`,
+`/tmp/easy6_final.log`, `/tmp/hero_ruthless.log`.
+
 ## 6. Gate table
 
 | # | gate | result | number |

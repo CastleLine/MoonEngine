@@ -366,27 +366,31 @@ static void lab_act_from_aware(race_game *g)
                 g->lab_act_count[c->decision]++;
             switch (c->decision) {
             case GT4_AI_OVERTAKE:
-                snprintf(text, sizeof text, "predict car %d closing %.0f km/h",
+                snprintf(text, sizeof text, "car %d: predict car %d closing %.0f km/h", c->id,
                          c->ahead_id, c->closing * 3.6f);
                 lab_act_add(g, text);
-                snprintf(text, sizeof text, "OVERTAKE decided: %s side, clear %.1fm", side,
-                         c->margin);
+                snprintf(text, sizeof text, "car %d: OVERTAKE decided: %s side, clear %.1fm",
+                         c->id, side, c->margin);
                 lab_act_add(g, text);
-                lab_act_add(g, "committed before braking zone");
+                snprintf(text, sizeof text, "car %d: committed before braking zone", c->id);
+                lab_act_add(g, text);
                 break;
             case GT4_AI_DEFEND:
-                lab_act_add(g, "DEFEND: covering inside, one move");
+                snprintf(text, sizeof text, "car %d: DEFEND: covering inside, one move", c->id);
+                lab_act_add(g, text);
                 break;
             case GT4_AI_ABORT:
-                snprintf(text, sizeof text, "ABORT pass: clearance %.1fm < floor", c->margin);
+                snprintf(text, sizeof text, "car %d: ABORT pass: clearance %.1fm < floor", c->id,
+                         c->margin);
                 lab_act_add(g, text);
                 break;
             case GT4_AI_FOLLOW:
-                snprintf(text, sizeof text, "FOLLOW car %d (gap %.0fm)", c->ahead_id, c->gap);
+                snprintf(text, sizeof text, "car %d: FOLLOW car %d (gap %.0fm)", c->id,
+                         c->ahead_id, c->gap);
                 lab_act_add(g, text);
                 break;
             case GT4_AI_LET_LAPPED_BY:
-                snprintf(text, sizeof text, "LET LAPPED BY car %d", c->behind_id);
+                snprintf(text, sizeof text, "car %d: LET LAPPED BY car %d", c->id, c->behind_id);
                 lab_act_add(g, text);
                 break;
             default:
