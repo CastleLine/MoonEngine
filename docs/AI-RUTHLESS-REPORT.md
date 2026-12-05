@@ -108,6 +108,34 @@ mouse/arrows, PHANTOMS locked under VANILLA. Apply restarts with the new set
 Evidence: `/tmp/ruthless12_final.log`, `/tmp/ruthless6_final.log`,
 `/tmp/easy6_final.log`, `/tmp/hero_ruthless.log`.
 
+## 5c. Field-wide actuation
+
+`src/app/race_game_hud.inc:499-515` now loops over every present car in the
+awareness table and applies that car's own lateral offset once per simulation
+frame. The CALC watched-car column therefore prints the watched car's applied
+offset. The core guard still refuses all writes in VANILLA and CRUISE/ABORT.
+
+Measured after rebuilding with `-j4`:
+
+| run | contact_frames | official laps at 60 s | movement |
+|---|---|---|---|
+| 60 s RUTHLESS 12 cars | **0** | `[1,1,1,1,1,1]` | all 12 `lap=1`, distance 717–1049 m at f=3570 |
+| 60 s EASY 12 cars | **0** | `[1,1,1,1,1,1]` | all 12 `lap=1`, distance 699–1005 m at f=3570 |
+
+Act counters: RUTHLESS 12 car `cruise=12 follow=97 overtake=117 defend=9
+abort=13 let=0`; EASY 12 car `cruise=13 follow=78 overtake=102 defend=0
+abort=13 let=2`.
+
+- (c) 45 s RUTHLESS 6 cars `--ai-lab-watch 3`: watched CALC shows
+  `applied=4.34m` (non-zero), from `/tmp/watch3_45.log`.
+- (d) 60 s VANILLA 6 cars: 177 CALC lines, **0** with non-zero applied;
+  `contact_frames=0`.
+
+Because (a) and (b) stayed at zero contact and every official completed the
+same lap as before, the field-wide loop is kept. Evidence:
+`/tmp/field12_ruthless_60.log`, `/tmp/field12_easy_60.log`,
+`/tmp/watch3_45.log`, `/tmp/vanilla_60_apply.log`.
+
 ## 6. Gate table
 
 | # | gate | result | number |

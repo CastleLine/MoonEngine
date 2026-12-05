@@ -496,15 +496,21 @@ static void draw_ai_lab(race_game *g, double dt)
         g->lab_contact_now = g_lab_aware.contact;
         if (g->lab_contact_now)
             g->lab_contact_frames++;
-        /* Item 1: the driven car (slot 0) turns the chosen offset into its
-           own steering, once per simulation frame. CRUISE writes nothing. */
-        if (g_lab_aware.n > 0 && g_lab_aware.car[0].present) {
+        /* Field-wide actuation: every present car turns its chosen offset
+           into its own steering, once per simulation frame. CRUISE/ABORT
+           write nothing; VANILLA is still refused in the core. */
+        if (g_lab_aware.n > 0) {
             unsigned f = gt4_race_run_frames(g->run);
             if (f != g->lab_apply_frame) {
-                gt4_ai_car *c0 = &g_lab_aware.car[0];
                 g->lab_apply_frame = f;
-                c0->applied_lateral = gt4_race_run_ai_apply_lateral(
-                    g->run, 0, c0->lateral_cmd, c0->clear_l, c0->clear_r, g->lab_aggression);
+                for (int i = 0; i < g_lab_aware.n; i++) {
+                    gt4_ai_car *c = &g_lab_aware.car[i];
+                    if (!c->present)
+                        continue;
+                    c->applied_lateral = gt4_race_run_ai_apply_lateral(
+                        g->run, i, c->lateral_cmd, c->clear_l, c->clear_r,
+                        g->lab_aggression);
+                }
             }
         }
         if (g->lab_act_on)
