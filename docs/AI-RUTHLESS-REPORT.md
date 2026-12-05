@@ -136,6 +136,16 @@ same lap as before, the field-wide loop is kept. Evidence:
 `/tmp/field12_ruthless_60.log`, `/tmp/field12_easy_60.log`,
 `/tmp/watch3_45.log`, `/tmp/vanilla_60_apply.log`.
 
+### CLI one-make
+
+`--ai-lab-one-make <label>` (`src/app/main.c:4844`, setter
+`src/app/race_game.c:127`, first-launch copy `:1629-1632`) sets every official
+and phantom slot before the first race, without opening TAB. Proof run used the
+disc's actual label `r34_skyline_gtr_m_nur_02` (the literal
+`skyline_gtr_m_nur_02` is not in this GENERIC_CAR table): id `0000035b`,
+`slots=6`, six identical `field slot=` lines, `hero=ruthless field=hard`,
+`contact_frames=0` (`/tmp/one_make.ok.log`).
+
 ## 6. Gate table
 
 | # | gate | result | number |

@@ -97,6 +97,9 @@ static int ai_hero_request = -1;
 /* --ai-lab: the field's difficulty chosen in the lab menu, -1 keeps the
    OPTIONS setting. Kept in memory so a panel apply never writes options. */
 static int ai_opponents_request = -1;
+/* --ai-lab-one-make: the car every official and phantom slot uses on the
+   lab's first launch. Consumed once so a later panel Apply can override it. */
+static char lab_one_make_request[96];
 /* --ai-lab-watch: the car the lab's HUD, camera and breadcrumb follow. */
 static int ai_watch_request = 0;
 /* --cam-top / --cam-top-fixed: the lab opens straight in the top camera. */
@@ -120,6 +123,10 @@ int race_game_ai_lab_hero(void)
 void race_game_set_ai_lab_hero(int mode)
 {
     ai_hero_request = mode >= 0 && mode <= 4 ? mode : -1;
+}
+void race_game_set_lab_one_make(const char *label)
+{
+    snprintf(lab_one_make_request, sizeof lab_one_make_request, "%s", label ? label : "");
 }
 void race_game_set_ai_lab_watch(int car)
 {
@@ -1619,6 +1626,10 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
     msg[0] = 0;
     if (!g)
         return 0;
+    if (g->ai_lab && lab_one_make_request[0]) {
+        snprintf(g->lab_uniform_car, sizeof g->lab_uniform_car, "%s", lab_one_make_request);
+        lab_one_make_request[0] = 0;
+    }
     race_game_stop(g);
     /* MOption.apply publishes MUnit globally (004365B8 +4C..68), so
        prepared license/mission/career races use the same applied units. */

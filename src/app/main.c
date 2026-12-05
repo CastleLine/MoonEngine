@@ -4841,6 +4841,12 @@ int main(int argc, char **argv)
             race_game_set_ai_lab_hero(mode);
             continue;
         } /* --ai-lab only: car 0's own difficulty */
+        if (!strcmp(argv[i], "--ai-lab-one-make")) {
+            if (++i >= argc || !*argv[i] || strlen(argv[i]) > 80)
+                return 2;
+            race_game_set_lab_one_make(argv[i]);
+            continue;
+        } /* --ai-lab first launch: the same car in every slot */
         if (!strcmp(argv[i], "--ai-lab-watch")) {
             char *end;
             long n = 0;
