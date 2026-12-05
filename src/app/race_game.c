@@ -1619,6 +1619,7 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
     size_t n = 0;
     char prepared_labels[MOON_CONDUCTOR_CARS][96];
     const char *prepared_others[MOON_CONDUCTOR_CARS - 1];
+    const char *one_make_others[MOON_CONDUCTOR_CARS - 1];
     int prepared_colors[MOON_CONDUCTOR_CARS - 1];
     int phantom_n = 0;
     char phantom_names[MOON_MAX_PHANTOMS][128] = {{0}};
@@ -1642,6 +1643,19 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 "rest are phantoms\n",
                 nothers, MOON_CONDUCTOR_CARS - 1);
         nothers = MOON_CONDUCTOR_CARS - 1;
+    }
+    /* --ai-lab-one-make / the panel's CAR row: the labels the view loads for
+       the hero and every official opponent are the same car. This happens
+       before the descriptor is composed, so the field is really one-make,
+       not only its logged ids. A later panel Apply overwrites the same
+       g->lab_uniform_car and takes the same path. */
+    {
+        if (!prepared && g->ai_lab && g->lab_uniform_car[0]) {
+            car = g->lab_uniform_car;
+            for (int i = 0; i < nothers; i++)
+                one_make_others[i] = g->lab_uniform_car;
+            others = one_make_others;
+        }
     }
     vol = gt4_vol_open(g->disc, &err);
     labels = vol ? gt4_vol_read(vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &n) : NULL;

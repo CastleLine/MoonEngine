@@ -144,7 +144,9 @@ and phantom slot before the first race, without opening TAB. Proof run used the
 disc's actual label `r34_skyline_gtr_m_nur_02` (the literal
 `skyline_gtr_m_nur_02` is not in this GENERIC_CAR table): id `0000035b`,
 `slots=6`, six identical `field slot=` lines, `hero=ruthless field=hard`,
-`contact_frames=0` (`/tmp/one_make.ok.log`).
+`contact_frames=0`, and six real `showroom: r34_skyline_gtr_m_nur_02` model
+lines because `src/app/race_game.c:1647-1659` rewrites the hero and every
+opponent label before the descriptor is composed (`/tmp/one_make30.log`).
 
 ## 6. Gate table
 
