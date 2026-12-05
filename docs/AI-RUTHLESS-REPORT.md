@@ -148,6 +148,12 @@ disc's actual label `r34_skyline_gtr_m_nur_02` (the literal
 lines because `src/app/race_game.c:1647-1659` rewrites the hero and every
 opponent label before the descriptor is composed (`/tmp/one_make30.log`).
 
+### Log layout
+
+CALC is split into two rows under one 288 px panel (longest measured lines
+48 and 63 chars); ACT starts at x=300 in a 336 px panel (longest 47 chars).
+Screenshots: `/tmp/layout_640.png`, `/tmp/layout_960.png`.
+
 ## 6. Gate table
 
 | # | gate | result | number |
