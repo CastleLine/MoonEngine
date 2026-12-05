@@ -1,8 +1,10 @@
 /* The lab's decision layer: one awareness pass over the whole field (player,
    officials and phantoms), forward projection, look-ahead, a continuous
    lateral choice and the resulting decision. It reads the live model and
-   chooses inputs; the only guest writes in the difficulty system remain the
-   five profile fields in race_run.c. Lab only: a normal race never calls it. */
+   chooses inputs; the banked difficulty writes are still the five profile
+   fields in race_run.c, and the only added write is the driven car's model
+   steering in a non-vanilla lab run (CRUISE writes nothing). A normal race
+   never calls it. */
 #include "race_run.h"
 
 #include "car.h"
@@ -39,6 +41,47 @@ float gt4_race_run_ai_look_ahead(const gt4_race_run *r, const gt4_ai_car *c)
         return 0.f;
     (void)r;
     return clampf(c->speed * 2.2f, 18.f, 90.f);
+}
+
+/* A2: project each car 1.5..3 s forward from its speed and the line's
+   curvature. The pair TTC/closing below is derived from these projections,
+   not from the current gap alone. */
+void gt4_race_run_ai_predict(gt4_ai_awareness *a)
+{
+    if (!a)
+        return;
+    for (int i = 0; i < a->n; i++) {
+        gt4_ai_car *c = &a->car[i];
+        float fx, fz, arc, px, pz, radius;
+        if (!c->present)
+            continue;
+        c->pred_horizon = clampf(1.5f + c->speed * .025f, 1.5f, 3.f);
+        arc = c->speed * c->pred_horizon;
+        fx = sinf(c->heading);
+        fz = cosf(c->heading);
+        radius = c->radius;
+        px = c->x + fx * arc;
+        pz = c->z + fz * arc;
+        if (radius > 2.f && arc > .1f && c->line >= 0) {
+            /* the line's own tangent at the projected distance gives the
+               turn direction; the radius gives the arc's size */
+            float q0[3], q1[3], turn, ang, nfx, nfz;
+            uint32_t lines = c->lines;
+            if (gt4_line_course_point(lines, c->line, c->dist, q0) &&
+                gt4_line_course_point(lines, c->line, c->dist + arc, q1)) {
+                turn = fx * (q1[2] - q0[2]) - fz * (q1[0] - q0[0]);
+                ang = (arc / radius) * (turn >= 0.f ? 1.f : -1.f);
+                nfx = fx * cosf(ang) + fz * sinf(ang);
+                nfz = -fx * sinf(ang) + fz * cosf(ang);
+                px = c->x + (fx + nfx) * .5f * arc;
+                pz = c->z + (fz + nfz) * .5f * arc;
+            }
+        }
+        c->pred_x = px;
+        c->pred_z = pz;
+        c->pred_speed = c->speed;
+        c->pred_progress = c->progress + arc;
+    }
 }
 
 /* B1/B2: continuous offset across the road, toward the side with room. */
@@ -110,7 +153,21 @@ int gt4_race_run_ai_decide(gt4_ai_awareness *a, int i, int aggression)
     c->decision = decision;
     c->reason = reason;
     c->margin = margin;
-    gt4_race_run_ai_choose_lateral(a, i);
+    if (decision == GT4_AI_CRUISE || decision == GT4_AI_ABORT) {
+        c->lateral_cmd = 0.f;
+    } else {
+        float side;
+        gt4_race_run_ai_choose_lateral(a, i);
+        side = c->lateral_cmd >= 0.f ? c->clear_r : c->clear_l;
+        if (side > floor_clear) {
+            float allowed = side - floor_clear;
+            float mag = fabsf(c->lateral_cmd);
+            if (mag > allowed)
+                c->lateral_cmd = (c->lateral_cmd < 0.f ? -1.f : 1.f) * allowed;
+        } else {
+            c->lateral_cmd = 0.f;
+        }
+    }
     return decision;
 }
 
@@ -138,6 +195,7 @@ int gt4_race_run_ai_aware(gt4_race_run *r, gt4_ai_awareness *out, int aggression
         c->id = i;
         c->official = i < gt4_race_run_cars(r);
         c->car = car;
+        c->lines = lines;
         c->present = car != 0;
         c->ahead_id = c->behind_id = -1;
         c->clear_l = c->clear_r = CLEAR_MAX;
@@ -164,6 +222,7 @@ int gt4_race_run_ai_aware(gt4_race_run *r, gt4_ai_awareness *out, int aggression
             }
         }
     }
+    gt4_race_run_ai_predict(out);
     /* The single pair pass: n*(n-1)/2. No allocation, no per-kind loops. */
     for (int i = 0; i < n; i++) {
         gt4_ai_car *a = &out->car[i];
@@ -227,11 +286,63 @@ int gt4_race_run_ai_aware(gt4_race_run *r, gt4_ai_awareness *out, int aggression
         gt4_ai_car *c = &out->car[i];
         if (!c->present)
             continue;
-        if (c->ahead_id >= 0 && c->ahead_id < n)
-            c->closing = c->speed - out->car[c->ahead_id].speed;
-        if (c->behind_id >= 0 && c->behind_id < n)
-            c->behind_closing = out->car[c->behind_id].speed - c->speed;
+        if (c->ahead_id >= 0 && c->ahead_id < n) {
+            const gt4_ai_car *lead = &out->car[c->ahead_id];
+            float hz = fminf(c->pred_horizon, lead->pred_horizon);
+            float pred_gap = lead->pred_progress - c->pred_progress;
+            float rate = hz > .01f ? (c->gap - pred_gap) / hz : 0.f;
+            c->pred_gap = pred_gap;
+            c->closing = rate;
+            c->ttc = rate > .1f ? c->gap / rate : 99.f;
+        }
+        if (c->behind_id >= 0 && c->behind_id < n) {
+            const gt4_ai_car *trail = &out->car[c->behind_id];
+            float hz = fminf(c->pred_horizon, trail->pred_horizon);
+            float gap = c->progress - trail->progress;
+            float pred_gap = c->pred_progress - trail->pred_progress;
+            c->behind_closing = hz > .01f ? (gap - pred_gap) / hz : 0.f;
+        }
         gt4_race_run_ai_decide(out, i, aggression);
     }
     return n;
+}
+
+/* Item 1: turn the decision into steering on the lab's driven car. The five
+   profile fields remain the banked difficulty writes; this only nudges the
+   model's own steering input, and only in a non-vanilla lab run. CRUISE and
+   ABORT write nothing, so the untouched input stays byte-identical. */
+float gt4_race_run_ai_apply_lateral(gt4_race_run *r, int id, float lateral, float clear_l,
+                                    float clear_r, int aggression)
+{
+    uint32_t car, obj, params;
+    float floor_clear, side, allowed, speed, look, bias, cur, lim, want, dt;
+    if (!r || id < 0 || !gt4_race_run_ai_lab_drive(r) || gt4_race_run_ai_difficulty(r) <= 0)
+        return 0.f;
+    if (id >= gt4_race_run_cars(r))
+        return 0.f;
+    car = gt4_race_run_car(r, id);
+    if (!car)
+        return 0.f;
+    obj = car + CAR_FIELD_DRIVER_MODEL;
+    if (!GT4_U32(obj + 0xe8))
+        return 0.f;
+    floor_clear = 1.2f + .15f * clampf((float)aggression, 0.f, 3.f);
+    side = lateral >= 0.f ? clear_r : clear_l;
+    if (side <= floor_clear || fabsf(lateral) < .05f)
+        return 0.f;
+    allowed = side - floor_clear;
+    lateral = clampf(lateral, -allowed, allowed);
+    speed = fabsf(GT4_F32(car + CAR_SPEED));
+    look = clampf(speed * 2.2f, 18.f, 90.f);
+    bias = atan2f(lateral, look);
+    params = GT4_U32(car + CAR_PARAMS);
+    lim = params ? GT4_F32(params + 0x54) : 0.5f;
+    if (!(lim > .01f))
+        lim = .5f;
+    cur = GT4_F32(obj + 0x30);
+    want = clampf(cur + bias, -lim, lim);
+    GT4_F32(obj + 0x30) = want;
+    dt = 0.f;
+    (void)dt;
+    return lateral;
 }

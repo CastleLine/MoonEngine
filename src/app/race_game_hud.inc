@@ -435,14 +435,15 @@ static void draw_lab_calc(race_game *g, double dt)
     if (g->lab_log_frame % 6 == 0) {
         snprintf(text, sizeof text,
                  "grip=%.2f R=%.0f v=sqrt(ugR)=%.1fm/s brake_at=%.0fm ttc=%.1fs gap=%.1fm "
-                 "clear_L=%.1fm clear_R=%.1fm",
-                 mu, radius, v, brake_at, ttc, gap, c->clear_l, c->clear_r);
+                 "clear_L=%.1fm clear_R=%.1fm pred=%.1fs pred_gap=%.1fm applied=%.2fm",
+                 mu, radius, v, brake_at, ttc, gap, c->clear_l, c->clear_r,
+                 c->pred_horizon, c->pred_gap, c->applied_lateral);
         lab_log_add(g, text);
     }
     x = 6.f;
     y0 = 64.f;
     if (g->lab_log_n > 0)
-        plat_draw_quad(NULL, x, y0, 288.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+        plat_draw_quad(NULL, x, y0, 360.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
     for (int k = 0; k < g->lab_log_n; k++) {
         int i = (g->lab_log_head - g->lab_log_n + k + 5) % 5;
         uint8_t col[4] = {bright[0], bright[1], bright[2],
@@ -491,6 +492,17 @@ static void draw_ai_lab(race_game *g, double dt)
         g->lab_contact_now = g_lab_aware.contact;
         if (g->lab_contact_now)
             g->lab_contact_frames++;
+        /* Item 1: the driven car (slot 0) turns the chosen offset into its
+           own steering, once per simulation frame. CRUISE writes nothing. */
+        if (g_lab_aware.n > 0 && g_lab_aware.car[0].present) {
+            unsigned f = gt4_race_run_frames(g->run);
+            if (f != g->lab_apply_frame) {
+                gt4_ai_car *c0 = &g_lab_aware.car[0];
+                g->lab_apply_frame = f;
+                c0->applied_lateral = gt4_race_run_ai_apply_lateral(
+                    g->run, 0, c0->lateral_cmd, c0->clear_l, c0->clear_r, g->lab_aggression);
+            }
+        }
         if (g->lab_act_on)
             lab_act_from_aware(g);
     }
@@ -500,6 +512,28 @@ static void draw_ai_lab(race_game *g, double dt)
             g->lab_log_second = second;
             if (getenv("MOON_AI_LAB_TRACE")) {
                 uint32_t cond = gt4_race_run_conductor(g->run);
+                {
+                    int vis = 0;
+                    char ids[512] = {0};
+                    int shown = gt4_race_run_cars(g->run) +
+                                gt4_race_run_phantom_count(g->run);
+                    for (int i = 0; i < shown; i++) {
+                        float pp[3], rr[9], sx, sy, dep;
+                        int ok = i < gt4_race_run_cars(g->run)
+                                     ? gt4_race_run_pose(g->run, i, pp, rr, NULL)
+                                     : gt4_race_run_phantom_pose(
+                                           g->run, i - gt4_race_run_cars(g->run), pp, rr, NULL);
+                        if (!ok || !race_view_world_to_screen(g->view, pp, &sx, &sy, &dep) ||
+                            sx < 0.f || sx >= 640.f || sy < 0.f || sy >= 448.f)
+                            continue;
+                        vis++;
+                        if (strlen(ids) < sizeof ids - 8)
+                            snprintf(ids + strlen(ids), sizeof ids - strlen(ids), "%s%d",
+                                     ids[0] ? "," : "", i);
+                    }
+                    fprintf(stderr, "ai lab screen: visible=%d cars=[%s] frame=%u\n", vis, ids,
+                            f);
+                }
                 int cars = gt4_race_run_cars(g->run);
                 int order[MOON_MAX_CARS];
                 int n = cars < MOON_MAX_CARS ? cars : MOON_MAX_CARS;
@@ -521,14 +555,18 @@ static void draw_ai_lab(race_game *g, double dt)
                             "ai lab lap: t=%.1fs official_laps=[%s] course_laps=%u "
                             "session_laps=%u player_finished=%.1f run_finished=%d order=[%s] "
                             "hero=%d field=%d pairs=%d contact=%d contact_frames=%d "
-                            "act[cruise=%d follow=%d overtake=%d defend=%d abort=%d let=%d]\n",
+                            "act[cruise=%d follow=%d overtake=%d defend=%d abort=%d let=%d] "
+                            "c0[dec=%d lat=%.2f app=%.2f]\n",
                             (double)f / 60.0, laps, gt4_race_run_original_laps(g->run),
                             race ? GT4_U32(race) : 0, g->finished,
                             gt4_race_run_finished(g->run), ord, ai_hero_request,
                             g->ai_difficulty, g_lab_aware.pairs, g->lab_contact_now,
                             g->lab_contact_frames, g->lab_act_count[0],
                             g->lab_act_count[1], g->lab_act_count[2], g->lab_act_count[3],
-                            g->lab_act_count[4], g->lab_act_count[5]);
+                            g->lab_act_count[4], g->lab_act_count[5],
+                            g_lab_aware.n > 0 ? g_lab_aware.car[0].decision : -1,
+                            g_lab_aware.n > 0 ? g_lab_aware.car[0].lateral_cmd : 0.f,
+                            g_lab_aware.n > 0 ? g_lab_aware.car[0].applied_lateral : 0.f);
                 }
             }
         }

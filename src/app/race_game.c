@@ -235,6 +235,7 @@ struct race_game {
     /* contact measurement: frames with a pair within 0.5 m */
     int lab_contact_frames, lab_contact_now;
     int lab_act_count[6]; /* by decision kind */
+    unsigned lab_apply_frame; /* the sim frame the lateral was last applied on */
     /* --ai-lab's top view: straight down from this height, optionally over a
        fixed world point instead of the driven car. */
     float ai_top_height;

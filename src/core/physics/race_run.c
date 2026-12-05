@@ -1533,6 +1533,10 @@ uint32_t gt4_race_run_original_laps(const gt4_race_run *r)
 {
     return r ? r->ai_lab_orig_laps : 0;
 }
+int gt4_race_run_ai_lab_drive(const gt4_race_run *r)
+{
+    return r ? r->ai_lab_drive : 0;
+}
 int gt4_race_run_field_size(const gt4_race_run *r)
 {
     return r ? r->field_size : 0;
