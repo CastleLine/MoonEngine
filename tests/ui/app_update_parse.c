@@ -4,16 +4,22 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#define ASSET "-win64.zip"
+#else
+#define ASSET "-linux-x86_64.tar.gz"
+#endif
+
 #define DIGEST "0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef"
 static const char *good =
     "{\"url\":\"x\",\"tag_name\":\"v0.3.0\",\"draft\":false,\"prerelease\":false,"
-    "\"author\":{\"login\":\"a\",\"name\":\"MoonEngine-0.9.9-win64.zip\"},"
+    "\"author\":{\"login\":\"a\",\"name\":\"MoonEngine-0.9.9" ASSET "\"},"
     "\"assets\":[{\"name\":\"MoonEngine-0.3.0-source.zip\",\"size\":5,\"digest\":null,"
-    "\"browser_download_url\":\"https://github.com/Jonhline/MoonEngine/releases/download/v0.3.0/s.zip\"},"
-    "{\"url\":\"u\",\"id\":7,\"name\":\"MoonEngine-0.3.0-win64.zip\",\"label\":null,"
+    "\"browser_download_url\":\"https://github.com/CastleLine/MoonEngine/releases/download/v0.3.0/s.zip\"},"
+    "{\"url\":\"u\",\"id\":7,\"name\":\"MoonEngine-0.3.0" ASSET "\",\"label\":null,"
     "\"uploader\":{\"login\":\"b\",\"size\":1},\"content_type\":\"application/zip\","
     "\"size\":123456,\"digest\":\"sha256:" DIGEST "\",\"download_count\":0,"
-    "\"browser_download_url\":\"https://github.com/Jonhline/MoonEngine/releases/download/v0.3.0/MoonEngine-0.3.0-win64.zip\"}],"
+    "\"browser_download_url\":\"https://github.com/CastleLine/MoonEngine/releases/download/v0.3.0/MoonEngine-0.3.0" ASSET "\"}],"
     "\"body\":\"notes \\\"quoted\\\" \\u00e9\"}";
 
 static int expect(const char *what, int got, int want)
@@ -34,7 +40,7 @@ static int bad(const char *what, const char *from, const char *to)
     }
     snprintf(json, sizeof json, "%.*s%s%s", (int)(at - good), good, to, at + strlen(from));
     app_update_release r;
-    return expect(what, app_update_parse_release(json, "-win64.zip", &r), 0);
+    return expect(what, app_update_parse_release(json, ASSET, &r), 0);
 }
 
 #ifdef _WIN32
@@ -162,28 +168,28 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     f += install_test();
 #endif
-    f += expect("good", app_update_parse_release(good, "-win64.zip", &r), 1);
+    f += expect("good", app_update_parse_release(good, ASSET, &r), 1);
     f += expect("version", strcmp(r.version, "0.3.0"), 0);
     f += expect("size", r.size == 123456, 1);
     f += expect("sha lower", strcmp(r.sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"), 0);
-    f += expect("url", !!strstr(r.url, "/v0.3.0/MoonEngine-0.3.0-win64.zip"), 1);
+    f += expect("url", !!strstr(r.url, "/v0.3.0/MoonEngine-0.3.0" ASSET), 1);
     f += bad("draft", "\"draft\":false", "\"draft\":true");
     f += bad("prerelease", "\"prerelease\":false", "\"prerelease\":true");
     f += bad("no digest", "\"digest\":\"sha256:", "\"digest\":\"md5:");
     f += bad("short digest", DIGEST "\"", "0123\"");
-    f += bad("other host", "https://github.com/Jonhline/MoonEngine/releases/download/v0.3.0/MoonEngine",
-             "https://example.com/Jonhline/MoonEngine/releases/download/v0.3.0/MoonEngine");
-    f += bad("other repo", "github.com/Jonhline/MoonEngine/releases/download/v0.3.0/MoonEngine-0.3.0",
+    f += bad("other host", "https://github.com/CastleLine/MoonEngine/releases/download/v0.3.0/MoonEngine",
+             "https://example.com/CastleLine/MoonEngine/releases/download/v0.3.0/MoonEngine");
+    f += bad("other repo", "github.com/CastleLine/MoonEngine/releases/download/v0.3.0/MoonEngine-0.3.0",
              "github.com/someone/MoonEngine/releases/download/v0.3.0/MoonEngine-0.3.0");
     f += bad("bad tag", "\"tag_name\":\"v0.3.0\"", "\"tag_name\":\"latest\"");
-    f += bad("asset of another version", "\"name\":\"MoonEngine-0.3.0-win64.zip\"",
-             "\"name\":\"MoonEngine-0.2.9-win64.zip\"");
+    f += bad("asset of another version", "\"name\":\"MoonEngine-0.3.0" ASSET "\"",
+             "\"name\":\"MoonEngine-0.2.9" ASSET "\"");
     f += bad("zero size", "\"size\":123456", "\"size\":0");
     f += bad("truncated", "}],", "}");
     f += expect("no assets", app_update_parse_release("{\"tag_name\":\"v1.0.0\",\"assets\":[]}",
-                                                      "-win64.zip", &r), 0);
+                                                      ASSET, &r), 0);
     if (negative)
-        f += expect("negative", app_update_parse_release(good, "-win64.zip", &r), 0);
+        f += expect("negative", app_update_parse_release(good, ASSET, &r), 0);
     if (!f)
         printf("app_update_parse: ok\n");
     return f != 0;

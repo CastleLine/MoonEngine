@@ -199,6 +199,13 @@ int app_update_download(void)
     pthread_detach(th);
     return 1;
 }
+int app_update_apply(void)
+{
+    if (lup_state != LUP_READY) return 0;
+    sweep(1);
+    snprintf(lup_status, sizeof lup_status, "Update applied; restart to run it.");
+    return 1;
+}
 static void *update_thread(void *unused)
 {
     (void)unused;

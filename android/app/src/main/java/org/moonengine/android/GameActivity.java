@@ -1,5 +1,6 @@
 package org.moonengine.android;
 
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -14,6 +15,7 @@ import android.view.WindowManager;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.OutputStream;
+import java.security.MessageDigest;
 import org.libsdl.app.SDLActivity;
 
 /** SDL owns native input, audio and the Vulkan surface lifecycle. */
@@ -84,6 +86,36 @@ public final class GameActivity extends SDLActivity {
     public void startDiscPicker() { DiscActivity.startPicker(this); }
     /** null while the picker is open, "" when cancelled, else /proc/self/fd/N. */
     public String discPickerResult() { return DiscActivity.pickerResult(); }
+
+    /** Native (app_update_android.inc) hands the downloaded APK to Android.
+        The user still confirms the install; this never installs silently. */
+    public boolean installApk(String path, String sha256) {
+        File apk = new File(path);
+        if (!apk.isFile()) return false;
+        if (sha256 != null && !sha256.isEmpty()) {
+            try {
+                if (!sha256(apk).equalsIgnoreCase(sha256)) return false;
+            } catch (Exception e) { return false; }
+        }
+        Uri uri = ApkFileProvider.uriFor(this, apk);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(intent);
+        return true;
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = in.read(buffer)) > 0) md.update(buffer, 0, read);
+        }
+        StringBuilder out = new StringBuilder(64);
+        for (byte b : md.digest()) out.append(String.format("%02x", b & 0xff));
+        return out.toString();
+    }
     // SDL can request orientation again when its native window is created/resized.
     // Keep both landscape rotations available even with auto-rotate disabled.
     @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) {

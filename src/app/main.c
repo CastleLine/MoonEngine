@@ -633,6 +633,8 @@ static int studio_tab_rows(int tab, int rows[24])
         rows[n++] = -6;
         rows[n++] = -7;
         rows[n++] = -8;
+        rows[n++] = -10;
+        rows[n++] = -11;
 #ifdef _WIN32
         if (app_video_settings && app_video_settings->current.preset_tools) {
             rows[n++]=3000; rows[n++]=3001;
@@ -745,6 +747,8 @@ static const char *studio_row_label(int id)
     if (id == -6) return "Version";
     if (id == -7) return "Update channel";
     if (id == -8) return "Check for update";
+    if (id == -10) return "Download update";
+    if (id == -11) return "Apply update";
     if (id == -9) return "Restore jukebox categories";
     if (id>=3000) return id==3000 ? "Import preset..." : "Export preset...";
     if (id == -1)
@@ -766,6 +770,8 @@ static const char *studio_row_help(int id)
     if (id == -6) return "Version: The Moon Engine build this program was compiled from.";
     if (id == -7) return "Update channel: Stable follows published releases; Nightly follows prereleases.";
     if (id == -8) return "Check for update: Ask GitHub for the newest release on this channel.";
+    if (id == -10) return "Download update: fetch the release asset for this platform.";
+    if (id == -11) return "Apply update: finish the platform step (restart, install confirm, or relaunch).";
     if (id == -9) return "Restore jukebox categories: Show every category hidden with Ctrl+H again.";
     static char line[192];
     if (id>=3000) return app_video_settings && app_video_settings->message[0] ? app_video_settings->message : "Import or export a personal preset file. Display and save paths stay local.";
@@ -804,6 +810,16 @@ static const char *studio_row_value(int id, int theme, int mood)
     if (id == -6) return MOON_VERSION;
     if (id == -7) return studio_prefs && !strcasecmp(studio_prefs->channel, "nightly") ? "Nightly" : "Stable";
     if (id == -8) return studio_info_status[0] ? studio_info_status : "Check now";
+    if (id == -10) {
+        int st = app_update_state();
+        if (st == 2) { static char pct[32]; snprintf(pct, sizeof pct, "Downloading %d%%", app_update_progress()); return pct; }
+        return st == 6 ? "Download" : st == 3 || st == 7 || st == 8 ? "Downloaded" : "Not ready";
+    }
+    if (id == -11) {
+        int st = app_update_state();
+        if (st == 7 || st == 8 || st == 3) return app_update_final_text();
+        return "Not ready";
+    }
     if (id == -9) return "Restore";
     static char text[96];
     if (id>=3000) return id==3000 ? "Choose File..." : "Save As...";
@@ -884,6 +900,18 @@ static void studio_row_change(int id, int delta)
         else snprintf(studio_info_status, sizeof studio_info_status, "Up to date (%s)", MOON_VERSION);
         printf("studio info: check %s -> %s\n", v, studio_info_status);
         fflush(stdout);
+        return;
+    }
+    if (id == -10) {
+        if (!app_update_download())
+            snprintf(studio_info_status, sizeof studio_info_status, "Nothing to download yet");
+        return;
+    }
+    if (id == -11) {
+        if (!app_update_apply())
+            snprintf(studio_info_status, sizeof studio_info_status, "Nothing ready to apply");
+        else
+            snprintf(studio_info_status, sizeof studio_info_status, "%s", app_update_final_text());
         return;
     }
     if (id == -4) {
@@ -3177,7 +3205,8 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
 #define STUDIO_OPTION_CHANGE(row_, delta_)                                                         \
     do {                                                                                           \
         int id_ = options_ids[(row_)];                                                             \
-        if (id_ >= 0 || id_ == -4 || id_ == -5 || id_ == -6 || id_ == -7 || id_ == -8 || id_ == -9) {                                                                            \
+        if (id_ >= 0 || id_ == -4 || id_ == -5 || id_ == -6 || id_ == -7 || id_ == -8 ||       \
+            id_ == -9 || id_ == -10 || id_ == -11) {                                               \
             int was_group_ = id_ == video_setting_tweak_group();                                   \
             studio_row_change(id_, (delta_));                                                      \
             if (was_group_) {                                                                       \
@@ -3309,8 +3338,11 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
                         upd_popup = 0; continue;
                     }
                     if (st == 6) { app_update_download(); upd_choice = 0; continue; }
-                    if (st == 3) {
-#ifndef _WIN32
+                    if (st == 3 || st == 7 || st == 8) {
+#if defined(_WIN32) || defined(__ANDROID__) || defined(__SWITCH__)
+                        app_update_apply();
+                        continue;
+#else
                         char exe[1024], fresh[1200], old[1200];
                         ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
                         if (n > 0) {
@@ -4103,7 +4135,7 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
                 char ver[32] = "";
                 if (app_update_available(ver, sizeof ver)) {
                     const char *skipped = app_video_settings ? moon_options_get(&app_video_settings->store, "updates.skipped", "") : "";
-                    if (st == 3 || st == 2) upd_popup = 1;
+                    if (st == 3 || st == 2 || st == 7 || st == 8) upd_popup = 1;
                     else if (st == 6 && strcmp(skipped, ver)) upd_popup = 1;
                     else if (st == 6) upd_popup = 0;
                 }
@@ -4118,7 +4150,11 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
                     if (st == 2) {
                         /* one status line only; no duplicate "Downloading" title */
                     } else if (st == 3) {
-                        dock_text(&dock, "Update ready - restart to finish", cx, cy - h/2 + 22, .85f, 1, ink);
+                        dock_text(&dock, "Update ready", cx, cy - h/2 + 22, .85f, 1, ink);
+                    } else if (st == 7) {
+                        dock_text(&dock, "Confirm install in Android", cx, cy - h/2 + 22, .85f, 1, ink);
+                    } else if (st == 8) {
+                        dock_text(&dock, "Relaunch to apply", cx, cy - h/2 + 22, .85f, 1, ink);
                     } else
                         dock_text(&dock, "Update available", cx, cy - h/2 + 22, .85f, 1, ink);
                     if (st == 6) {
@@ -4161,7 +4197,7 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
                         upd_fill = 0;
                     }
                     if (st != 2) {
-                        const char *labels[2] = {st == 3 ? "Restart" : "Download", "Later"};
+                        const char *labels[2] = {st == 3 || st == 7 || st == 8 ? app_update_final_text() : "Download", "Later"};
                         for (int i = 0; i < 2; i++) {
                             float bx = cx + (i ? 80.f : -160.f), by = cy + 45.f;
                             if (i == upd_choice) {

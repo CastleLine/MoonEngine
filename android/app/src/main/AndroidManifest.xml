@@ -8,5 +8,6 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
         <activity android:name=".DiscActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <provider android:name=".ApkFileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>
