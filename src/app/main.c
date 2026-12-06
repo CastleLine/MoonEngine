@@ -4842,6 +4842,27 @@ int main(int argc, char **argv)
             race_game_set_ai_lab_hero(mode);
             continue;
         } /* --ai-lab only: car 0's own difficulty */
+        if (!strcmp(argv[i], "--ai-lab-all")) {
+            int mode = -1;
+            if (++i < argc) {
+                if (!strcmp(argv[i], "vanilla"))
+                    mode = 0;
+                else if (!strcmp(argv[i], "easy"))
+                    mode = 1;
+                else if (!strcmp(argv[i], "medium"))
+                    mode = 2;
+                else if (!strcmp(argv[i], "hard"))
+                    mode = 3;
+                else if (!strcmp(argv[i], "ruthless"))
+                    mode = 4;
+            }
+            if (mode < 0) {
+                fprintf(stderr, "--ai-lab-all needs vanilla|easy|medium|hard|ruthless\n");
+                return 2;
+            }
+            race_game_set_ai_lab_all(mode);
+            continue;
+        } /* --ai-lab only: one difficulty for every car */
         if (!strcmp(argv[i], "--ai-lab-defend")) {
             char *end;
             long n;

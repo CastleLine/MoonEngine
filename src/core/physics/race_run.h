@@ -223,6 +223,7 @@ void gt4_race_run_set_ai_difficulty(gt4_race_run *r, int mode);
 /* --ai-lab-hero: the same profile mode for car 0 only (0 vanilla, no writes,
    1..4 easy..ruthless). The field keeps the mode set above. */
 void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode);
+void gt4_race_run_set_ai_all_difficulty(gt4_race_run *r, int mode);
 /* --ai-lab: car 0 is driven by the same model as the officials each step,
    instead of the caller's controller. Lab only; a normal race is untouched.
    The lab also lifts the session's lap limit so the race never finishes. */

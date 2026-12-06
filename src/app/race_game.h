@@ -21,6 +21,9 @@ void race_game_set_ai_lab(int on);
 /* --ai-lab-hero <mode>: in an --ai-lab run only, car 0 gets that difficulty
    (0 vanilla, 1 easy, 2 medium, 3 hard) while the field keeps race.ai_difficulty. */
 void race_game_set_ai_lab_hero(int mode);
+/* --ai-lab-all <mode>: one difficulty for every car in the lab (-1 off). */
+void race_game_set_ai_lab_all(int mode);
+int race_game_ai_lab_all(void);
 /* --ai-lab-one-make <label>: use that car for every official and phantom slot
    on the lab's first launch (later panel Apply may override). */
 void race_game_set_lab_one_make(const char *label);

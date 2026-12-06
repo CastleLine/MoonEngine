@@ -185,6 +185,7 @@ struct gt4_race_run {
        a reset cannot compound the factors. */
     int ai_difficulty;
     int ai_hero_difficulty; /* --ai-lab-hero: car 0's own profile mode, 0 vanilla */
+    int ai_all_difficulty;  /* --ai-lab-all: one profile mode for every car, 0 off */
     int ai_lab_drive;       /* --ai-lab: car 0 runs the officials' model, not the pad */
     /* --ai-lab: the race has no finish. The session's finish line is
        ignored, so the lap counter passes the course's configured count;
@@ -1491,21 +1492,31 @@ static void ai_diff_apply(gt4_race_run *r)
     if (r->ai_lab_drive) {
         for (int i = 0; i < r->cars; i++) {
             uint32_t car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE;
-            int mode = i == 0 && r->ai_hero_difficulty > 0 ? r->ai_hero_difficulty
-                                                           : r->ai_difficulty;
+            int mode = r->ai_all_difficulty > 0
+                           ? r->ai_all_difficulty
+                           : (i == 0 && r->ai_hero_difficulty > 0 ? r->ai_hero_difficulty
+                                                                  : r->ai_difficulty);
             int player = (int)GT4_U8(car + CAR_PLAYER);
             gt4_ai_set_lab_commit_t(player, mode >= 0 && mode <= 4 ? tmode[mode] : 0.f);
         }
         if (!r->native_phantoms)
             for (int j = 0; j < r->phantom_count; j++) {
                 int player = (int)GT4_U8(r->phantom_car[j] + CAR_PLAYER);
-                gt4_ai_set_lab_commit_t(
-                    player, r->ai_difficulty >= 0 && r->ai_difficulty <= 4
-                                ? tmode[r->ai_difficulty] : 0.f);
+                int mode = r->ai_all_difficulty > 0 ? r->ai_all_difficulty : r->ai_difficulty;
+                gt4_ai_set_lab_commit_t(player, mode >= 0 && mode <= 4 ? tmode[mode] : 0.f);
             }
     }
-    if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0)
+    if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0 && r->ai_all_difficulty <= 0)
         return; /* vanilla: zero writes, no snapshot */
+    if (r->ai_all_difficulty > 0) {
+        for (int i = 0; i < r->cars; i++)
+            ai_diff_car(r, i, r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE,
+                        r->ai_all_difficulty);
+        if (!r->native_phantoms)
+            for (int j = 0; j < r->phantom_count; j++)
+                ai_diff_car(r, r->cars + j, r->phantom_car[j], r->ai_all_difficulty);
+        return;
+    }
     if (r->ai_hero_difficulty > 0)
         ai_diff_car(r, 0, r->cond + CONDUCTOR_FIELD_CARS_U, r->ai_hero_difficulty);
     if (r->ai_difficulty > 0) {
@@ -1538,6 +1549,18 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
     else if (mode > 4)
         mode = 4;
     r->ai_hero_difficulty = mode;
+    ai_diff_apply(r);
+}
+
+void gt4_race_run_set_ai_all_difficulty(gt4_race_run *r, int mode)
+{
+    if (!r)
+        return;
+    if (mode < 0)
+        mode = 0;
+    else if (mode > 4)
+        mode = 4;
+    r->ai_all_difficulty = mode;
     ai_diff_apply(r);
 }
 

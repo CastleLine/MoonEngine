@@ -970,7 +970,8 @@ static float lab_profile_ceil(uint32_t car)
 static float lab_mode_t(const race_game *g, int id)
 {
     static const float tmode[5] = {0.f, .75f, .85f, .95f, 1.10f};
-    int mode = id == 0 && g->lab_hero >= 0 ? g->lab_hero : g->ai_difficulty;
+    int all = race_game_ai_lab_all();
+    int mode = all >= 0 ? all : (id == 0 && g->lab_hero >= 0 ? g->lab_hero : g->ai_difficulty);
     return mode >= 0 && mode <= 4 ? tmode[mode] : 0.f;
 }
 
@@ -1101,6 +1102,8 @@ static void lab_ai_plans(race_game *g)
                 float t = (float)(frame - lap_frame[id]) / 60.f;
                 if (t > 1.f) {
                     last_lap[id] = t;
+                    if (getenv("MOON_AI_LAB_TRACE"))
+                        fprintf(stderr, "ai lap: car=%d lap=%.2f\n", id, (double)t);
                     lap3[id][0] = lap3[id][1];
                     lap3[id][1] = lap3[id][2];
                     lap3[id][2] = t;
@@ -1124,7 +1127,7 @@ static void lab_ai_plans(race_game *g)
             fprintf(stderr, "ai pace: car=%d lap=%.2f avg3=%.2f\n", id, (double)disp,
                     (double)avg);
         }
-        if (g->ai_difficulty != 0) {
+        if (g->ai_difficulty != 0 || race_game_ai_lab_all() >= 0) {
             int best = -1, behind = -1, n = 0;
             float best_catch = 1e9f, best_gap = 0.f, best_closing = 0.f;
             float behind_catch = 1e9f, behind_gap = 0.f;
@@ -1312,8 +1315,8 @@ static void lab_ai_plans(race_game *g)
                             intent_active[id] = 0;
                             intent_cooldown[id] = frame + 30u;
                         }
-                    } else if (g->ai_difficulty != 0 && id != 0 &&
-                               id < gt4_race_run_cars(g->run) &&
+                    } else if (race_game_ai_lab_all() < 0 && g->ai_difficulty != 0 &&
+                               id != 0 && id < gt4_race_run_cars(g->run) &&
                                frame >= intent_cooldown[id] && c->decision == GT4_AI_OVERTAKE &&
                                c->closing > 0.f && target >= 0 && target < g_lab_aware.n &&
                                gap < w) {

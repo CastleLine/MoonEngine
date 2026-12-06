@@ -94,6 +94,8 @@ static int field_size_request = 0;
 static int ai_lab_request = 0;
 /* --ai-lab-hero: car 0's own difficulty in the lab, -1 when not requested. */
 static int ai_hero_request = -1;
+/* --ai-lab-all: one difficulty for every car in the lab, -1 when not requested. */
+static int ai_all_request = -1;
 /* --ai-lab: the field's difficulty chosen in the lab menu, -1 keeps the
    OPTIONS setting. Kept in memory so a panel apply never writes options. */
 static int ai_opponents_request = -1;
@@ -121,9 +123,19 @@ int race_game_ai_lab_hero(void)
     return ai_hero_request;
 }
 
+int race_game_ai_lab_all(void)
+{
+    return ai_all_request;
+}
+
 void race_game_set_ai_lab_hero(int mode)
 {
     ai_hero_request = mode >= 0 && mode <= 4 ? mode : -1;
+}
+
+void race_game_set_ai_lab_all(int mode)
+{
+    ai_all_request = mode >= 0 && mode <= 4 ? mode : -1;
 }
 void race_game_set_lab_one_make(const char *label)
 {
@@ -2049,6 +2061,12 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
     if (!g->run)
         return 0;
     gt4_race_run_set_ai_difficulty(g->run, g->ai_difficulty);
+    if (g->ai_lab && ai_all_request >= 0) {
+        static const char *const ai_mode_name[5] = {"vanilla", "easy", "medium", "hard",
+                                                    "ruthless"};
+        gt4_race_run_set_ai_all_difficulty(g->run, ai_all_request);
+        fprintf(stderr, "ai lab: all=%s\n", ai_mode_name[ai_all_request]);
+    }
     if (g->ai_lab) {
         /* the lab drives car 0 with the officials' own model, not the pad */
         int cars = gt4_race_run_cars(g->run);

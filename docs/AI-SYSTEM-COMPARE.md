@@ -1258,6 +1258,77 @@ this hero is slower, so no pass is possible. Stop here.
 
 VANILLA A/B: 0 differing pixels, 0 lab lines.
 
+## D.11 All-cars mode: `--ai-lab-all <mode>`
+
+`--ai-lab-all ruthless|hard|...` applies one profile row to all six cars; the
+commit-window t_mode is set for every car. `--ai-lab-hero` still works for the
+old comparison runs. No hero privilege: the all-mode path has no car-0
+exception.
+
+**Car-0 anomaly with all-ruthless + lab intent (before fix):** car 0 lap
+209.00 s vs field 68.98–91.08 s. Per-frame comparison, car 0 vs car 1:
+
+| t | car | target | throttle | brake | steer | line | sect |
+|---|---|---|---|---|---|---|---|
+| 0 | 0 | 44.90 | 1.01 | 0.00 | -0.03 | 6 | 26 |
+| 0 | 1 | 45.49 | 1.01 | 0.00 | -0.03 | 6 | 28 |
+| 1 | 0 | 36.59 | 0.00 | 0.00 | -0.00 | 6 | 27 |
+| 1 | 1 | 52.56 | 1.01 | 0.00 | -0.01 | 6 | 28 |
+| 2 | 0 | 36.59 | 1.01 | 0.00 | -0.00 | 6 | 27 |
+| 2 | 1 | 52.56 | 1.01 | 0.00 | -0.03 | 6 | 28 |
+| 5 | 0 | 44.23 | 1.01 | 0.00 | -0.03 | 6 | 28 |
+| 5 | 1 | 52.56 | 1.01 | 0.00 | -0.05 | 6 | 28 |
+
+Target differs first at t=0 by 0.59 m/s; the first large difference is
+throttle at t=1, 0.00 vs 1.01 (1.01). Brake and line match; both profile
+pointers are non-NULL. The lab planner was writing GT4 rival intent to car 0,
+which capped its target to the car ahead.
+
+**Fix (one cause, equal for all cars):** in `--ai-lab-all` mode the lab intent
+write is disabled for every car. Far vision, commit-window t_mode and defence
+still run per car. This is not a car-0 exception.
+
+**240 s, all RUTHLESS, one-make R34, Tsukuba:**
+
+| car | lap 1 | lap 2 | lap 3 |
+|---|---|---|---|
+| 0 | 68.11 | 70.38 | 69.41 |
+| 1 | 70.06 | 70.21 | 68.88 |
+| 2 | 70.14 | 71.18 | 68.88 |
+| 3 | 68.81 | 70.11 | 69.18 |
+| 4 | 69.46 | 70.54 | 68.94 |
+| 5 | 67.54 | 69.61 | 69.96 |
+
+Per-lap spread: 2.60 / 1.57 / 1.08 s — all six within 3 s. Final order
+`[3,5,1,2,4,0]`; 34 `ai lab swap:` lines; contact 0; intent counts per car
+0 (all-mode disables the lab intent write). Sample swaps:
+
+```
+ai lab swap: t=23.4 car=1 passed=0 from=1 to=2
+ai lab swap: t=23.4 car=2 passed=1 from=2 to=1
+ai lab swap: t=37.2 car=1 passed=1 from=2 to=1
+ai lab swap: t=37.2 car=2 passed=0 from=1 to=2
+```
+
+**240 s, all HARD, same field:**
+
+| car | lap 1 | lap 2 | lap 3 |
+|---|---|---|---|
+| 0 | 67.73 | 66.78 | 67.56 |
+| 1 | 65.25 | 64.38 | 64.21 |
+| 2 | 65.91 | 65.23 | 64.54 |
+| 3 | 65.83 | 65.68 | 64.86 |
+| 4 | 66.18 | 65.44 | 65.00 |
+| 5 | 66.13 | 65.54 | 65.16 |
+
+Per-lap spread: 2.48 / 2.40 / 3.35 s. Final order `[1,2,3,4,5,0]`; 0 swaps;
+contact 0; intent counts per car 0.
+
+Far vision ran for every id (`ai see:` 241 lines each for car 0..5). Defence
+ran for cars 1..5; car 0 was last and had no threat behind, so no `ai defend:`
+line. VANILLA A/B: 0 differing pixels, 0 lab lines; vanilla lab prints 0
+`ai see:`, 0 `ai defend:`, 0 `ai intent:` lines.
+
 ---
 
 ## Not verified
