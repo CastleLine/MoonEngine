@@ -157,15 +157,14 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-In the top camera only, every present car gets an 8-segment forward trail
-from 1.5 m ahead to 1 s of travel, 2.5 px wide, dash 2 on / 1 off, plus an
-8 px cross at the intended point (`src/app/race_game_hud.inc:467-585`).
-Colours: OVERTAKE green, ABORT red, DEFEND blue, FOLLOW yellow, CRUISE/LET
-white. The history breadcrumb is suppressed in the top camera
-(`src/app/race_game.c:4495`) and bare `--cam-top` now defaults to 18 m
-(`src/app/main.c:4863`). The 20 s 960x540 proof frame `/tmp/intent2.png` drew
-1 on-screen trail (8 segments) at frame 1200, coloured OVERTAKE (green); the
-other cars were outside the 18 m view.
+The intent trail now uses only `ai_predict`'s point: 8 samples linearly from
+the car to `pred_x/pred_z`, 2.5 px dashed segments (2 on / 1 off), 8 px end
+cross (`src/app/race_game_hud.inc:467-590`). At the required 18 m top view
+the proof frame `/tmp/intent3.png` drew **0 trails**: the predictor point was
+~71 m ahead and 7 of 8 samples were off-screen, so rule 3 skipped the whole
+trail (`ai intent: trails=0`, `ai intent proj: ... off=7 end=0` in
+`/tmp/intent3.log`). This is the measured result at 18 m; the trail is not
+visible on the asphalt there.
 
 ## 6. Gate table
 
