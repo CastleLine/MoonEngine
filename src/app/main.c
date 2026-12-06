@@ -4860,7 +4860,7 @@ int main(int argc, char **argv)
             continue;
         } /* the lab's HUD, camera and breadcrumb follow car n */
         if (!strcmp(argv[i], "--cam-top")) {
-            float h = 45.f;
+            float h = 25.f;
             if (i + 1 < argc && argv[i + 1][0] != '-') {
                 char *end;
                 double v = strtod(argv[++i], &end);

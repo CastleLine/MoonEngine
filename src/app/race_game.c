@@ -4492,7 +4492,8 @@ static int race_game_draw_scene(race_game *g)
                       GT4_U32(gt4_race_run_conductor(g->run) + CONDUCTOR_FIELD_RACE_CLOCK_U) > 0;
         int show =
             started && (g->ai_lab || video_settings_assist_line() || (licence && g->best_line));
-        race_view_set_breadcrumb(g->view, g->ai_lab);
+        /* the top camera shows forward intent, not the travelled history */
+        race_view_set_breadcrumb(g->view, g->ai_lab && g->ai_lab_view != AI_LAB_TOP_VIEW);
         uint32_t player = g->run ? gt4_race_run_car(g->run, 0) : 0;
         uint32_t lines = player ? GT4_U32(player + CAR_FIELD_DRIVER_MODEL + 0xec) : 0;
         int line_index = player ? GT4_U8(player + CAR_FIELD_DRIVER_MODEL + 0x1c) : 6;

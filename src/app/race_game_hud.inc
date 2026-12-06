@@ -464,6 +464,96 @@ static void draw_lab_act(race_game *g, double dt)
     }
 }
 
+/* Forward intent trails: top camera only. Six sample points from just ahead
+   of the car through ai_predict's projection, extended to 2 s and shifted by
+   the chosen lateral offset. Dashed squares plus a cross at the intended
+   point, coloured by the car's decision. */
+static void intent_colour(int decision, uint8_t c[4])
+{
+    switch (decision) {
+    case GT4_AI_OVERTAKE:
+        c[0] = 40; c[1] = 230; c[2] = 80; break; /* green */
+    case GT4_AI_ABORT:
+        c[0] = 235; c[1] = 60; c[2] = 60; break; /* red */
+    case GT4_AI_DEFEND:
+        c[0] = 70; c[1] = 145; c[2] = 255; break; /* blue */
+    case GT4_AI_FOLLOW:
+        c[0] = 245; c[1] = 220; c[2] = 55; break; /* yellow */
+    default:
+        c[0] = 245; c[1] = 245; c[2] = 245; break; /* cruise / let */
+    }
+    c[3] = 255;
+}
+
+static void intent_cross(float x, float y, const uint8_t c[4])
+{
+    plat_draw_quad(NULL, x - 5.f, y - 1.f, 10.f, 2.f, 0, 0, 1, 1, c);
+    plat_draw_quad(NULL, x - 1.f, y - 5.f, 2.f, 10.f, 0, 0, 1, 1, c);
+}
+
+static void draw_intent_trails(race_game *g)
+{
+    static unsigned last_sec = ~0u;
+    int trails = 0, count[6] = {0};
+    unsigned sec;
+    if (!g || !g->run || !g->view || g->ai_lab_view != AI_LAB_TOP_VIEW)
+        return;
+    for (int i = 0; i < g_lab_aware.n; i++) {
+        const gt4_ai_car *c = &g_lab_aware.car[i];
+        float ch, sh, horizon, dx, dz, scale, sx, sz, ex, ez, ux, uz;
+        int drawn = 0;
+        if (!c->present)
+            continue;
+        ch = cosf(c->heading);
+        sh = sinf(c->heading);
+        horizon = c->pred_horizon > .1f ? c->pred_horizon : 2.f;
+        dx = c->pred_x - c->x;
+        dz = c->pred_z - c->z;
+        scale = 2.f / horizon;
+        sx = c->x + sh * 1.5f;
+        sz = c->z + ch * 1.5f;
+        ex = c->x + dx * scale + ch * c->lateral_cmd;
+        ez = c->z + dz * scale - sh * c->lateral_cmd;
+        ux = ex - sx;
+        uz = ez - sz;
+        {
+            uint8_t col[4];
+            intent_colour(c->decision, col);
+            for (int k = 0; k < 6; k++) {
+                float t = .15f + .85f * (float)k / 5.f;
+                float wx = sx + ux * t, wz = sz + uz * t, wy = c->y + .4f, px, py, dep;
+                if (!race_view_world_to_screen(g->view, (float[3]){wx, wy, wz}, &px, &py, &dep))
+                    continue;
+                if (px < -8.f || px > 648.f || py < -8.f || py > 456.f)
+                    continue;
+                if ((k & 1) == 0) {
+                    plat_draw_quad(NULL, px - 2.f, py - 2.f, 4.f, 4.f, 0, 0, 1, 1, col);
+                    drawn = 1;
+                }
+            }
+            if (race_view_world_to_screen(g->view, (float[3]){ex, c->y + .4f, ez}, &ex, &ez,
+                                          &uz) &&
+                ex > -8.f && ex < 648.f && ez > -8.f && ez < 456.f) {
+                intent_cross(ex, ez, col);
+                drawn = 1;
+            }
+        }
+        if (drawn) {
+            trails++;
+            if (c->decision >= 0 && c->decision < 6)
+                count[c->decision]++;
+        }
+    }
+    sec = gt4_race_run_frames(g->run) / 60u;
+    if (getenv("MOON_AI_LAB_TRACE") && sec != last_sec) {
+        last_sec = sec;
+        fprintf(stderr,
+                "ai intent: trails=%d decisions=[cruise=%d follow=%d overtake=%d defend=%d "
+                "abort=%d let=%d] frame=%u\n",
+                trails, count[0], count[1], count[2], count[3], count[4], count[5], sec * 60u);
+    }
+}
+
 /* Stage 1 evidence and the panel/log overlays. The lap limit was lifted in
    gt4_race_run_set_ai_lab_drive; this logs the configured count and the
    live lap count once a race second, proving the field passes it without a
@@ -472,7 +562,7 @@ static void draw_ai_lab(race_game *g, double dt)
 {
     if (!g || !g->ai_lab || !g->run)
         return;
-    if (g->lab_calc_on || g->lab_act_on) {
+    if (g->lab_calc_on || g->lab_act_on || g->ai_lab_view == AI_LAB_TOP_VIEW) {
         if (g_lab_aware_run != g->run) {
             g_lab_aware_run = g->run;
             for (int i = 0; i < MOON_MAX_CARS; i++)
@@ -569,6 +659,7 @@ static void draw_ai_lab(race_game *g, double dt)
     }
     if (!g->hud)
         return;
+    draw_intent_trails(g);
     draw_lab_panel(g);
     draw_lab_calc(g, dt);
     draw_lab_act(g, dt);
