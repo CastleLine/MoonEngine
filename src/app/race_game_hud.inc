@@ -1,3 +1,4 @@
+#include "hud_font.h"
 #include "race_hud_oil.h"
 /* the display's car icon (RaceDisplay +0x2D14): func_003A6678 draws the
    car's 96x64 picture (func_004997B0 2, 0x60, 0x40), CarIconMaker's first
@@ -406,49 +407,35 @@ static void lab_chrome(race_game *g, int x, int y, int w, int h, const char *tit
     lab_chamfer((float)x, (float)y, (float)w, (float)h, 4.f, border);
     lab_chamfer((float)x + 1.f, (float)y + 1.f, (float)(w - 2), (float)(h - 2), 3.f, fill);
     {
-        int cx = x + 8, cy = y + 7;
+        int cx = x + 8;
+        int th = hud_font_height(HUD_FONT_14);
+        int ty = y + (14 - th) / 2;
         uint8_t bar[4] = {acc[0], acc[1], acc[2], 200};
-        uint8_t tc[4] = {235, 240, 245, 190};
+        uint8_t tc[4] = {235, 240, 245, 200};
+        if (ty < y)
+            ty = y;
         plat_draw_quad(NULL, (float)cx, (float)(y + 2), 3.f, 10.f, 0, 0, 1, 1, bar);
-        cx += 8;
-        for (const char *t = title; *t; t++) {
-            char one[2] = {*t, 0};
-            race_hud_text(g->hud, "hm_16#1*62,62", (float)cx, (float)cy, 0xc, tc, one);
-            cx += (int)race_hud_text_width(g->hud, "hm_16#1*62,62", one) + 3;
-        }
+        hud_font_draw(HUD_FONT_14, x + 16, ty, title, 2, tc);
     }
-    if (gt4_race_run_frames(g->run) != 0 || g->run) {
+    if (g->run) {
         int on = ((gt4_race_run_frames(g->run) / 15u) & 1u) == 0;
         const char *live = "LIVE";
-        int lw = (int)race_hud_text_width(g->hud, "hm_16#1*52,52", live);
+        int lw = hud_font_width(HUD_FONT_11, live, 0);
+        int lh = hud_font_height(HUD_FONT_11);
         int lx = x + w - 10 - lw;
+        int ly = y + (14 - lh) / 2;
         uint8_t dot[4] = {acc[0], acc[1], acc[2], (uint8_t)(on ? 255 : 70)};
         uint8_t lc[4] = {acc[0], acc[1], acc[2], 210};
+        if (ly < y)
+            ly = y;
         plat_draw_quad(NULL, (float)(lx - 8), (float)(y + 5), 4.f, 4.f, 0, 0, 1, 1, dot);
-        race_hud_text(g->hud, "hm_16#1*52,52", (float)lx, (float)(y + 7), 0xc, lc, live);
+        hud_font_draw(HUD_FONT_11, lx, ly, live, 0, lc);
     }
     {
         uint8_t rule[4] = {255, 255, 255, 25};
         plat_draw_quad(NULL, (float)x + 8.f, (float)(y + 14), (float)(w - 16), 1.f, 0, 0, 1, 1,
                        rule);
     }
-}
-
-static int lab_scale(race_hud *h, const char *text, int maxw, const int *scales, int n,
-                     char spec[24], float *used)
-{
-    int pick = scales[n - 1];
-    for (int i = 0; i < n; i++) {
-        snprintf(spec, 24, "hm_16#1*%d,%d", scales[i], scales[i]);
-        if (race_hud_text_width(h, spec, text) <= (float)maxw) {
-            pick = scales[i];
-            break;
-        }
-    }
-    snprintf(spec, 24, "hm_16#1*%d,%d", pick, pick);
-    if (used)
-        *used = race_hud_text_width(h, spec, text);
-    return pick;
 }
 
 static int lab_decision_rgb(const char *word, uint8_t rgb[3])
@@ -475,9 +462,6 @@ static void draw_lab_calc(race_game *g, double dt)
     float mu, accel, v, brake_at, ttc, gap, closing, floor, side, lat, look, steer;
     char label[5][40], value[5][24];
     static const char *const unit[5] = {"m/s", "m", "s", "m", "rad"};
-    static const int lscale[4] = {58, 52, 46, 40};
-    static const int vscale[4] = {64, 58, 52, 46};
-    static const int uscale[4] = {58, 52, 46, 40};
     int watch = watched_car(g);
     int x = 8, y = 56, w = 300;
     float widest = 0.f;
@@ -516,27 +500,31 @@ static void draw_lab_calc(race_game *g, double dt)
     snprintf(value[4], sizeof value[4], "%.2f", steer);
     lab_chrome(g, x, y, w, 96, "TELEMETRY");
     for (int i = 0; i < 5; i++) {
-        char ls[24], vs[24], us[24];
-        float lw = 0, vw = 0, uw = 0, row;
-        int ry = y + 18 + i * 15;
+        int lw, vw, uw, row, ry = y + 18 + i * 15;
+        int ly = ry + (15 - hud_font_height(HUD_FONT_11)) / 2;
+        int vy = ry + (15 - hud_font_height(HUD_FONT_14)) / 2;
         uint8_t lc[4] = {150, 160, 175, 170};
         uint8_t vc[4] = {255, 255, 255, 255};
         uint8_t uc[4] = {150, 160, 175, 150};
         uint8_t sep[4] = {255, 255, 255, 25};
-        lab_scale(g->hud, label[i], 170, lscale, 4, ls, &lw);
-        lab_scale(g->hud, value[i], 70, vscale, 4, vs, &vw);
-        lab_scale(g->hud, unit[i], 28, uscale, 4, us, &uw);
-        race_hud_text(g->hud, ls, (float)(x + 10), (float)(ry + 7), 0xc, lc, label[i]);
+        if (ly < ry)
+            ly = ry;
+        if (vy < ry)
+            vy = ry;
+        lw = hud_font_width(HUD_FONT_11, label[i], 0);
+        vw = hud_font_width(HUD_FONT_14, value[i], 0);
+        uw = hud_font_width(HUD_FONT_11, unit[i], 0);
+        hud_font_draw(HUD_FONT_11, x + 10, ly, label[i], 0, lc);
         {
-            int ux = x + w - 10 - (int)uw;
-            int vx2 = ux - 4 - (int)vw;
-            race_hud_text(g->hud, vs, (float)vx2, (float)(ry + 7), 0xc, vc, value[i]);
-            race_hud_text(g->hud, us, (float)ux, (float)(ry + 7), 0xc, uc, unit[i]);
+            int ux = x + w - 10 - uw;
+            int vx2 = ux - 4 - vw;
+            hud_font_draw(HUD_FONT_14, vx2, vy, value[i], 0, vc);
+            hud_font_draw(HUD_FONT_11, ux, ly, unit[i], 0, uc);
         }
         if (i < 4)
             plat_draw_quad(NULL, (float)(x + 10), (float)(ry + 15), (float)(w - 20), 1.f, 0, 0,
                            1, 1, sep);
-        row = lw + 6.f + vw + 4.f + uw;
+        row = lw + 6 + vw + 4 + uw;
         if (row > widest)
             widest = row;
     }
@@ -578,9 +566,6 @@ static void lab_parse_act(const char *src, int *car, char *word, size_t wn, cons
 
 static void draw_lab_act(race_game *g, double dt)
 {
-    static const int cscale[4] = {58, 52, 46, 40};
-    static const int wscale[4] = {58, 52, 46, 40};
-    static const int dscale[4] = {52, 46, 40, 34};
     int x = 8, y = 158, w = 300;
     float widest = 0.f;
     static const float fade[5] = {1.f, .80f, .60f, .45f, .35f};
@@ -593,10 +578,12 @@ static void draw_lab_act(race_game *g, double dt)
         int age = g->lab_act_n - 1 - k;
         float a = fade[age < 5 ? age : 4];
         int car = -1, ry = y + 18 + k * 17, mid = ry + 8;
-        char word[48], carlab[24], cs[24], ws[24], ds[24];
+        char word[48], carlab[24];
         const char *detail;
         uint8_t acc[4], dcol[4], dc[4], gc[4], chip[4];
-        float cw = 0, ww = 0, dw = 0, row;
+        int cw, ww, dw, row, word_size = HUD_FONT_14;
+        int ty11 = ry + (17 - hud_font_height(HUD_FONT_11)) / 2;
+        int tyw = ry + (17 - hud_font_height(HUD_FONT_14)) / 2;
         lab_parse_act(g->lab_act[i].text, &car, word, sizeof word, &detail);
         lab_accent(g, (int)(255.f * a), acc);
         lab_decision_rgb(word, dcol);
@@ -607,15 +594,24 @@ static void draw_lab_act(race_game *g, double dt)
             snprintf(carlab, sizeof carlab, "CAR %02d", car);
         else
             snprintf(carlab, sizeof carlab, "CAR --");
-        lab_scale(g->hud, carlab, 46, cscale, 4, cs, &cw);
-        lab_scale(g->hud, word, 70, wscale, 4, ws, &ww);
-        lab_scale(g->hud, detail, 140, dscale, 4, ds, &dw);
+        if (ty11 < ry)
+            ty11 = ry;
+        if (tyw < ry)
+            tyw = ry;
+        cw = hud_font_width(HUD_FONT_11, carlab, 0);
+        ww = hud_font_width(HUD_FONT_14, word, 0);
+        dw = hud_font_width(HUD_FONT_11, detail, 0);
+        row = 8 + 4 + cw + 6 + ww + 6 + dw;
+        if (row > 280) {
+            word_size = HUD_FONT_11;
+            ww = hud_font_width(HUD_FONT_11, word, 0);
+            tyw = ty11;
+            row = 8 + 4 + cw + 6 + ww + 6 + dw;
+        }
         plat_draw_quad(NULL, (float)(x + 10), (float)(mid - 4), 8.f, 8.f, 0, 0, 1, 1, chip);
-        race_hud_text(g->hud, cs, (float)(x + 22), (float)mid, 0xc, acc, carlab);
-        race_hud_text(g->hud, ws, (float)(x + 22 + (int)cw + 6), (float)mid, 0xc, dc, word);
-        race_hud_text(g->hud, ds, (float)(x + 22 + (int)cw + 6 + (int)ww + 6), (float)mid, 0xc,
-                      gc, detail);
-        row = 8.f + 4.f + cw + 6.f + ww + 6.f + dw;
+        hud_font_draw(HUD_FONT_11, x + 22, ty11, carlab, 0, acc);
+        hud_font_draw(word_size, x + 22 + cw + 6, tyw, word, 0, dc);
+        hud_font_draw(HUD_FONT_11, x + 22 + cw + 6 + ww + 6, ty11, detail, 0, gc);
         if (row > widest)
             widest = row;
     }

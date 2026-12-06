@@ -170,12 +170,12 @@ pixels.
 
 ### Log restyle
 
-The two lab panels are now chamfered telemetry/decision cards in HUD space:
-TELEMETRY x=8 y=56 w=300 h=96, DECISION TRACE x=8 y=158 w=300 h=104, accent
-per difficulty, 5 measured rows each (`src/app/race_game_hud.inc:379-628`).
-Measured widest rows: telemetry 152 px, decision 254 px, both under the
-280 px limit; `/tmp/logs1.png`, `/tmp/logs1.mp4` (6 s 960x540), vanilla A/B
-0 differing pixels.
+The two lab panels are chamfered telemetry/decision cards in HUD space,
+now drawn with Barlow Condensed baked by stb_truetype into 14 px and 11 px
+atlases (59136 and 41472 bytes) via `hud_font_draw`
+(`src/app/hud_font.c`, `src/app/race_game_hud.inc:379-628`). Measured widest
+rows: telemetry 88 px, decision 162 px against the 280 px budget;
+`/tmp/logs2.png`, `/tmp/logs2.mp4` (6.0 s 960x540), vanilla A/B 0 pixels.
 
 ## 6. Gate table
 

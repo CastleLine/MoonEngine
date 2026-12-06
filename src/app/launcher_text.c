@@ -1,7 +1,6 @@
 /* Anti-aliased launcher text: one glyph atlas per (face, pixel size), drawn as
    tinted textured quads through SDL. Rasterised with stb_truetype (public
    domain). The launcher is single-threaded, so no locking is needed. */
-#define STB_TRUETYPE_IMPLEMENTATION
 #include "launcher_text.h"
 #include "../../third_party/stb/stb_truetype.h"
 #include <stdlib.h>

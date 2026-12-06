@@ -386,7 +386,7 @@ endif()
 if(NINTENDO_SWITCH)
   set(MOON_LAUNCHER_SOURCES src/app/switch_startup.c src/app/switch_fpu.c src/app/launcher_config.c)
 else()
-  set(MOON_LAUNCHER_SOURCES src/app/launcher.c src/app/launcher_ui.c src/app/launcher_text.c src/app/launcher_config.c src/app/launcher_photos.c src/app/launcher_icons.c src/app/launcher_gallery.c src/app/launcher_audio.c src/app/launcher_mixer.c src/app/prepare_ffmpeg.c src/app/moon_http.c)
+  set(MOON_LAUNCHER_SOURCES src/app/launcher.c src/app/launcher_ui.c src/app/launcher_text.c src/app/stb_impl.c src/app/hud_font.c src/app/launcher_config.c src/app/launcher_photos.c src/app/launcher_icons.c src/app/launcher_gallery.c src/app/launcher_audio.c src/app/launcher_mixer.c src/app/prepare_ffmpeg.c src/app/moon_http.c)
   if(MOON_LINKED_MOVIES)
     list(REMOVE_ITEM MOON_LAUNCHER_SOURCES src/app/prepare_ffmpeg.c)
   endif()
@@ -695,7 +695,7 @@ add_test(NAME renderer_startup_negative COMMAND "${Python3_EXECUTABLE}"
 set_tests_properties(renderer_startup_negative PROPERTIES WILL_FAIL TRUE)
 
 # Disc-independent picker and runtime Options artwork/configuration contract.
-add_executable(launcher_tests tests/ui/launcher.c src/app/launcher.c src/app/launcher_config.c src/app/launcher_photos.c src/app/launcher_icons.c src/app/launcher_ui.c src/app/launcher_text.c)
+add_executable(launcher_tests tests/ui/launcher.c src/app/launcher.c src/app/launcher_config.c src/app/launcher_photos.c src/app/launcher_icons.c src/app/launcher_ui.c src/app/launcher_text.c src/app/stb_impl.c)
 target_include_directories(launcher_tests PRIVATE src/app)
 target_link_libraries(launcher_tests PRIVATE ${MOON_SDL_STACK} miniz SDL2::SDL2-static SDL2::SDL2main)
 if(WIN32)
