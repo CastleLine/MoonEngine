@@ -177,33 +177,6 @@ static void split_hud(race_game *g, double dt)
     draw_pause(g, dt);
 }
 
-/* --ai-lab's calculation log: append one real model reading. The ring is
-   drawn oldest-first, newest at the bottom; each new line resets its own
-   fade and the older ones keep decaying in draw_lab_log. */
-static void lab_log_add(race_game *g, const char *text)
-{
-    int i;
-    if (!g || !text)
-        return;
-    /* identical readings must not fill the ring: refresh the last line's
-       fade instead of pushing a duplicate. */
-    if (g->lab_log_n > 0) {
-        int last = (g->lab_log_head + 4) % 5;
-        if (strcmp(g->lab_log[last].text, text) == 0) {
-            g->lab_log[last].alpha = 1.f;
-            return;
-        }
-    }
-    i = g->lab_log_head;
-    snprintf(g->lab_log[i].text, sizeof g->lab_log[i].text, "%s", text);
-    g->lab_log[i].alpha = 1.f;
-    g->lab_log_head = (i + 1) % 5;
-    if (g->lab_log_n < 5)
-        g->lab_log_n++;
-    if (getenv("MOON_AI_LAB_TRACE"))
-        fprintf(stderr, "ai log: %s\n", text);
-}
-
 /* A dark rounded-ish box: two crossed rectangles give the corners a
    chamfer without a texture. */
 static void lab_round_rect(float x, float y, float w, float h, const uint8_t c[4])
@@ -402,100 +375,91 @@ static void lab_act_from_aware(race_game *g)
     }
 }
 
-/* The CALC panel: five entries, two rows each, at the existing line height. */
-#define LAB_CALC_PANEL_H (5.f * 2.f * 15.f + 6.f)
+/* Both lab panels: one column, 248 px wide, 12 px rows, smaller font. */
+#define LAB_LOG_LINE_H 12.f
+#define LAB_LOG_PANEL_W 248.f
+#define LAB_CALC_PANEL_H (5.f * LAB_LOG_LINE_H + 6.f)
+#define LAB_ACT_PANEL_H (5.f * LAB_LOG_LINE_H + 6.f)
+#define LAB_ACT_Y (64.f + LAB_CALC_PANEL_H + 6.f)
 
-/* --ai-lab's CALC log: the arithmetic in front of the reader, one line per
-   decision frame, newest at the bottom, no prose. */
+/* --ai-lab's CALC panel: the live formulas with this frame's numbers in
+   them, five lines, ASCII only, each at most 50 characters. */
 static void draw_lab_calc(race_game *g, double dt)
 {
-    static const uint8_t panel[4] = {0, 0, 0, 175};
+    static const uint8_t panel[4] = {0, 0, 0, 140};
     static const uint8_t bright[4] = {230, 255, 240, 255};
     const gt4_ai_car *c;
-    float mu, radius, accel, v, brake_at, ttc, gap, x, y0;
-    char line1[96], line2[128], text[192];
-    int watch = watched_car(g);
+    float mu, accel, v, brake_at, ttc, gap, closing, floor, side, lat, look, steer;
+    char line[5][64];
+    int watch = watched_car(g), emit;
+    (void)dt;
     if (!g || !g->ai_lab || !g->run || !g->hud || g->split || !g->lab_calc_on)
         return;
     if (g->lab_panel)
         return;
-    for (int i = 0; i < 5; i++)
-        if (g->lab_log[i].alpha > 0.f)
-            g->lab_log[i].alpha = fmaxf(.45f, g->lab_log[i].alpha - (float)dt * .18f);
     if (watch < 0 || watch >= g_lab_aware.n)
         return;
     c = &g_lab_aware.car[watch];
     if (!c->present)
         return;
-    radius = c->radius > .1f ? c->radius : 0.f;
     accel = c->grip > .01f ? c->grip : 9.81f;
     mu = accel / 9.81f;
-    v = radius > .1f ? sqrtf(accel * radius) : c->speed;
-    brake_at = accel > .01f ? v * v / (2.f * accel) : 0.f;
-    ttc = c->ttc;
+    v = c->radius > .1f ? sqrtf(mu * 9.81f * c->radius) : 0.f;
+    brake_at = mu > .001f ? v * v / (2.f * mu * 9.81f) : 0.f;
     gap = c->gap;
+    closing = c->closing;
+    ttc = closing > .005f ? gap / closing : -1.f;
+    floor = 1.2f + .15f * (float)g->lab_aggression;
+    side = c->lateral_cmd >= 0.f ? c->clear_r : c->clear_l;
+    lat = side - floor;
+    if (lat < 0.f)
+        lat = 0.f;
+    look = c->look_ahead > 1.f ? c->look_ahead : fminf(fmaxf(c->speed * 2.2f, 18.f), 90.f);
+    steer = look > .01f ? atan2f(lat, look) : 0.f;
+    snprintf(line[0], sizeof line[0], "v=sqrt(mu*g*R)=sqrt(%.2f*9.81*%.0f)=%.1f m/s", mu,
+             c->radius, v);
+    snprintf(line[1], sizeof line[1], "brake=v^2/(2*mu*g)=%.1f^2/%.1f=%.0f m", v,
+             mu * 9.81f, brake_at);
+    if (ttc >= 0.f)
+        snprintf(line[2], sizeof line[2], "ttc=gap/closing=%.1f/%.2f=%.0f s", gap, closing, ttc);
+    else
+        snprintf(line[2], sizeof line[2], "ttc=gap/closing=%.1f/%.2f=inf s", gap, closing);
+    snprintf(line[3], sizeof line[3], "lat=clear-floor=%.2f-%.2f=%.2f m", side, floor, lat);
+    snprintf(line[4], sizeof line[4], "steer=atan2(lat,look)=atan2(%.2f,%.0f)=%.2f rad", lat,
+             look, steer);
+    for (int i = 0; i < 5; i++)
+        if (strlen(line[i]) > 50)
+            line[i][50] = 0;
+    emit = (g->lab_log_frame % 60) == 0;
     g->lab_log_frame++;
-    if (g->lab_log_src != watch) {
-        g->lab_log_src = watch;
-        g->lab_log_n = g->lab_log_head = 0;
-    }
-    if (g->lab_log_frame % 6 == 0) {
-        snprintf(line1, sizeof line1,
-                 "grip=%.2f R=%.0f v=sqrt(ugR)=%.1fm/s brake_at=%.0fm", mu, radius, v,
-                 brake_at);
-        snprintf(line2, sizeof line2,
-                 "ttc=%.0fs gap=%.0f L=%.1f R=%.1f p=%.1fs pg=%.0f ap=%.1f", ttc, gap,
-                 c->clear_l, c->clear_r, c->pred_horizon, c->pred_gap, c->applied_lateral);
-        snprintf(text, sizeof text, "%s\n%s", line1, line2);
-        lab_log_add(g, text);
-    }
-    x = 6.f;
-    y0 = 64.f;
-    if (g->lab_log_n > 0)
-        plat_draw_quad(NULL, x, y0, 288.f, LAB_CALC_PANEL_H, 0, 0, 1, 1, panel);
-    for (int k = 0; k < g->lab_log_n; k++) {
-        int i = (g->lab_log_head - g->lab_log_n + k + 5) % 5;
-        uint8_t col[4] = {bright[0], bright[1], bright[2],
-                          (uint8_t)(255.f * g->lab_log[i].alpha)};
-        const char *src = g->lab_log[i].text;
-        const char *nl = strchr(src, '\n');
-        char a[128], b[128];
-        if (nl) {
-            size_t n = (size_t)(nl - src);
-            if (n >= sizeof a)
-                n = sizeof a - 1;
-            memcpy(a, src, n);
-            a[n] = 0;
-            snprintf(b, sizeof b, "%s", nl + 1);
-        } else {
-            snprintf(a, sizeof a, "%s", src);
-            b[0] = 0;
-        }
-        race_hud_text(g->hud, "hm_16#1*84,84", x + 4.f, y0 + 3.f + (float)(k * 2) * 15.f, 4,
-                      col, a);
-        if (b[0])
-            race_hud_text(g->hud, "hm_16#1*84,84", x + 4.f, y0 + 3.f + (float)(k * 2 + 1) * 15.f,
-                          4, col, b);
+    if (emit && getenv("MOON_AI_LAB_TRACE"))
+        for (int i = 0; i < 5; i++)
+            fprintf(stderr, "ai calc: %s\n", line[i]);
+    plat_draw_quad(NULL, 6.f, 64.f, LAB_LOG_PANEL_W, LAB_CALC_PANEL_H, 0, 0, 1, 1, panel);
+    for (int i = 0; i < 5; i++) {
+        uint8_t col[4] = {bright[0], bright[1], bright[2], 255};
+        race_hud_text(g->hud, "hm_16#1*70,70", 10.f, 67.f + (float)i * LAB_LOG_LINE_H, 4, col,
+                      line[i]);
     }
 }
 
 static void draw_lab_act(race_game *g, double dt)
 {
-    static const uint8_t panel[4] = {0, 0, 0, 175};
+    static const uint8_t panel[4] = {0, 0, 0, 140};
     static const uint8_t bright[4] = {220, 236, 255, 255};
-    float x = 6.f, y0 = 64.f + LAB_CALC_PANEL_H + 8.f;
+    float x = 6.f, y0 = LAB_ACT_Y;
     if (!g || !g->ai_lab || !g->hud || g->split || !g->lab_act_on || g->lab_panel)
         return;
     for (int i = 0; i < 5; i++)
         if (g->lab_act[i].alpha > 0.f)
             g->lab_act[i].alpha = fmaxf(.45f, g->lab_act[i].alpha - (float)dt * .18f);
     if (g->lab_act_n > 0)
-        plat_draw_quad(NULL, x, y0, 288.f, 5.f * 15.f + 6.f, 0, 0, 1, 1, panel);
+        plat_draw_quad(NULL, x, y0, LAB_LOG_PANEL_W, LAB_ACT_PANEL_H, 0, 0, 1, 1, panel);
     for (int k = 0; k < g->lab_act_n; k++) {
         int i = (g->lab_act_head - g->lab_act_n + k + 5) % 5;
         uint8_t col[4] = {bright[0], bright[1], bright[2],
                           (uint8_t)(255.f * g->lab_act[i].alpha)};
-        race_hud_text(g->hud, "hm_16#1*78,78", x + 4.f, y0 + 3.f + k * 15.f, 4, col,
+        race_hud_text(g->hud, "hm_16#1*66,66", x + 4.f, y0 + 3.f + (float)k * LAB_LOG_LINE_H, 4, col,
                       g->lab_act[i].text);
     }
 }
