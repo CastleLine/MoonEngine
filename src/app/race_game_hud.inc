@@ -1312,7 +1312,8 @@ static void lab_ai_plans(race_game *g)
                             intent_active[id] = 0;
                             intent_cooldown[id] = frame + 30u;
                         }
-                    } else if (g->ai_difficulty != 0 && id < gt4_race_run_cars(g->run) &&
+                    } else if (g->ai_difficulty != 0 && id != 0 &&
+                               id < gt4_race_run_cars(g->run) &&
                                frame >= intent_cooldown[id] && c->decision == GT4_AI_OVERTAKE &&
                                c->closing > 0.f && target >= 0 && target < g_lab_aware.n &&
                                gap < w) {

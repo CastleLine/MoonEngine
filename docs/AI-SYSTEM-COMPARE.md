@@ -1180,7 +1180,10 @@ Defence writes only GT4's own lane fields through `gt4_ai_line_switch` plus
 0 with defence ON, contact 0 in both, and vanilla clean (0 `ai see:`, 0
 `ai defend:`, 0 `ai intent:` lines; A/B 0 pixels / 0 lab lines).
 
-## D.9 Four-lap capability check (240 s, defence OFF)
+## D.9 Four-lap capability check (240 s, defence OFF) — VOID
+
+**Void:** car 0 was the broken lab hero (201 s first lap). See D.10 for the
+fixed hero and the re-run.
 
 Hero RUTHLESS car0 vs field HARD / EASY, commit windows as tuned, defence OFF.
 
@@ -1193,6 +1196,67 @@ The hero completes 0 passes in both. It is not a 1–3 s/lap delta: the hero is
 about 135–145 s/lap slower than the field and cannot finish four laps in 240 s.
 A 1–3 s/lap delta cannot produce a completed pass in GT4's lane model; with
 this hero the gap is far larger, so the pass cannot happen at all.
+
+## D.10 Lab hero car 0: cause, fix, and proof
+
+The 10 s input table (`MOON_AI_CMP_TRACE`) compared car 0 with official car 1.
+Target speed differs first at t=0 by 0.59 m/s (44.90 vs 45.49); the first
+large difference is throttle at t=1, 0.00 vs 1.00 (1.00). Brake and line
+match (0.00, line 6); the profile pointer is non-NULL for both.
+
+| t | car | target | throttle | brake | steer | line | sect | s18 | 1b..1f | prof |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0 | 44.90 | 1.01 | 0.00 | -0.03 | 6 | 26 | 0 | 0,6,26,0,2 | 0x1d089fc |
+| 0 | 1 | 45.49 | 1.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 1 | 0 | 36.59 | 0.00 | 0.00 | -0.00 | 6 | 27 | 0 | 0,6,27,2,2 | 0x1d089fc |
+| 1 | 1 | 45.49 | 1.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 2 | 0 | 36.59 | 1.01 | 0.00 | -0.00 | 6 | 27 | 0 | 0,6,27,2,2 | 0x1d089fc |
+| 2 | 1 | 45.49 | 1.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 3 | 0 | 36.59 | 1.01 | 0.00 | -0.00 | 6 | 27 | 0 | 0,6,27,2,2 | 0x1d089fc |
+| 3 | 1 | 45.49 | 1.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 4 | 0 | 36.59 | 1.01 | 0.00 | -0.02 | 6 | 27 | 0 | 0,6,27,2,2 | 0x1d089fc |
+| 4 | 1 | 45.49 | 1.00 | 0.00 | -0.01 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 5 | 0 | 44.23 | 1.01 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d089fc |
+| 5 | 1 | 45.49 | 1.00 | 0.00 | -0.05 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 6 | 0 | 44.23 | 0.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d089fc |
+| 6 | 1 | 45.49 | 1.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 7 | 0 | 44.23 | 0.00 | 0.00 | -0.03 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d089fc |
+| 7 | 1 | 45.49 | 1.00 | 0.00 | -0.04 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d08ad0 |
+| 8 | 0 | 44.23 | 0.00 | 0.00 | -0.02 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d089fc |
+| 8 | 1 | 77.77 | 1.00 | 0.00 | -0.03 | 6 | 29 | 0 | 0,6,29,2,0 | 0x1d08ad0 |
+| 9 | 0 | 44.23 | 0.00 | 0.00 | -0.00 | 6 | 28 | 0 | 0,6,28,2,2 | 0x1d089fc |
+| 9 | 1 | 77.77 | 1.00 | 0.00 | -0.03 | 6 | 29 | 0 | 0,6,29,2,0 | 0x1d08ad0 |
+
+**Cause:** the lab planner wrote `gt4_race_run_ai_intent` for car 0 as well as
+the field. That sets `obj+0x51`/`obj+0x44`; GT4's model then follows the
+rival and caps the hero's target, so the hero never used its own RUTHLESS
+target. The hero is the player car; the lab intent belongs to the field cars.
+
+**Fix (one line, lab only):** in `src/app/race_game_hud.inc` the intent-set
+branch now requires `id != 0`. No profile, pace, or rival values changed.
+
+**120 s proof, hero RUTHLESS vs field HARD, defence OFF:**
+
+| car | lap 1 | contact |
+|---|---|---|
+| 0 (hero) | 66.28 s | 0 |
+| 1 | 65.13 s | 0 |
+| 2 | 65.78 s | 0 |
+| 3 | 65.84 s | 0 |
+| 4 | 66.06 s | 0 |
+| 5 | 66.14 s | 0 |
+
+Hero is 1.15 s off the fastest field lap, inside the 2 s gate.
+
+**240 s re-run (same field, defence OFF):** hero swaps **0**; hero laps
+68.16 / 69.84 / 65.06 s; closest field car (car 1) 65.09 / 64.26 / 64.29 s;
+contact 0. The hero is 0.77–5.58 s/lap slower, not 1–3 s/lap faster.
+
+Conclusion: with a correctly driving hero, 0 passes in four laps. A 1–3 s/lap
+delta over four laps cannot produce a completed pass in GT4's lane model;
+this hero is slower, so no pass is possible. Stop here.
+
+VANILLA A/B: 0 differing pixels, 0 lab lines.
 
 ---
 

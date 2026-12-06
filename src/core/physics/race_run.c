@@ -3506,6 +3506,60 @@ int gt4_race_run_frame(gt4_race_run *r)
         gt4_phys_pad = r->outer;
     } else
         gt4_step(r->cond, 0, STEP_BUF);
+    if (getenv("MOON_AI_CMP_TRACE")) {
+        static uint32_t cmp_start;
+        static int cmp_on;
+        if (r->frames == 0) {
+            cmp_start = 0;
+            cmp_on = 0;
+        }
+        if (official_release) {
+            if (!cmp_on && r->cars > 0 &&
+                GT4_F32(r->cond + CONDUCTOR_FIELD_CARS_U + CAR_POSITION + CAR_BLOCK_SPEED) > 1.0f) {
+                cmp_on = 1;
+                cmp_start = r->frames;
+            }
+            if (r->frames - cmp_start < 7800 && (r->frames - cmp_start) % 60 == 0) {
+                for (int k = 0; k < 2 && k < r->cars; k++) {
+                    uint32_t car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)k * CAR_SIZE;
+                    uint32_t obj = car + 0x14u;
+                    uint32_t sess = GT4_U32(obj + 0xe4);
+                    uint32_t prof = sess ? GT4_U32(sess + 0x10024u +
+                                                   GT4_U8(GT4_U32(obj + 0xe8) + CAR_PLAYER) * 4u)
+                                         : 0;
+                    fprintf(stderr,
+                            "ai cmp: car=%d t=%u target=%.2f throttle=%.2f brake=%.2f "
+                            "steer=%.2f line=%d prof=%p\n",
+                            k, (r->frames - cmp_start) / 60u,
+                            (double)GT4_F32(obj + 0x28), (double)GT4_F32(obj + 0x34),
+                            (double)GT4_F32(obj + 0x38), (double)GT4_F32(obj + 0x30),
+                            (int)GT4_U8(obj + 0x1c), (void *)(uintptr_t)prof);
+                    fprintf(stderr,
+                            "ai cmp state: car=%d t=%u s18=%u s1b=%u s1c=%u s1d=%u s1e=%u s1f=%u\n",
+                            k, (r->frames - cmp_start) / 60u, (unsigned)GT4_U16(obj + 0x18),
+                            (unsigned)GT4_U8(obj + 0x1b), (unsigned)GT4_U8(obj + 0x1c),
+                            (unsigned)GT4_U8(obj + 0x1d), (unsigned)GT4_U8(obj + 0x1e),
+                            (unsigned)GT4_U8(obj + 0x1f));
+                    fprintf(stderr,
+                            "ai cmp actual: car=%d t=%u thr=%.2f req=%.2f brake=%.2f speed=%.2f "
+                            "pit=%u ctrl=%u ai=%u gear=%u prof0=%.2f prof4=%.2f profc=%.2f "
+                            "prof64=%.2f prof6c=%.2f\n",
+                            k, (r->frames - cmp_start) / 60u,
+                            (double)GT4_F32(car + CAR_POSITION + CAR_BLOCK_THROTTLE),
+                            (double)GT4_F32(car + CAR_POSITION + CAR_BLOCK_THROTTLE_REQ),
+                            (double)GT4_F32(car + CAR_BRAKE_PEDAL),
+                            (double)GT4_F32(car + CAR_POSITION + CAR_BLOCK_SPEED),
+                            (unsigned)GT4_U8(car + CAR_POSITION + CAR_BLOCK_PIT_LANE_STATE),
+                            (unsigned)GT4_U8(car + CAR_POSITION + CAR_BLOCK_DRIVING_CONTROL_MODE),
+                            (unsigned)GT4_U8(car + CAR_POSITION + CAR_BLOCK_UNK_4BC),
+                            (unsigned)GT4_U8(car + CAR_GEAR),
+                            (double)GT4_F32(prof), (double)GT4_F32(prof + 4),
+                            (double)GT4_F32(prof + 0xc), (double)GT4_F32(prof + 0x64),
+                            (double)GT4_F32(prof + 0x6c));
+                }
+            }
+        }
+    }
     if (r->phantom_count) {
         if (r->phantom_rolling_start && !r->phantom_clock_cleared &&
             GT4_U8(r->cond + CONDUCTOR_FIELD_CLOCK_STOPPED_U) == 0) {
