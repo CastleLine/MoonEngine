@@ -794,13 +794,25 @@ static void draw_intent_trails(race_game *g, double dt)
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
         int id = c->id, near, a, b;
-        float t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f;
+        float t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f, start_m = 0.f;
         float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
         int np, nn;
         uint8_t col[4];
         if (!c->present || id < 0 || id >= MOON_MAX_CARS)
             continue;
         near = path_nearest(line, c->x, c->z);
+        {
+            float hx = sinf(c->heading), hz = cosf(c->heading);
+            int guard = 0;
+            while (guard++ < line->count) {
+                float dx = line->points[near][0] - c->x;
+                float dz = line->points[near][2] - c->z;
+                start_m = dx * hx + dz * hz;
+                if (start_m >= 3.5f)
+                    break;
+                near = (near + 1) % line->count;
+            }
+        }
         a = (near + 2) % line->count;
         b = (near + 12) % line->count;
         t0x = line->points[a][0] - line->points[near][0];
@@ -865,6 +877,8 @@ static void draw_intent_trails(race_game *g, double dt)
                 fprintf(stderr, "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n",
                         id, dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
                         np, len, curve);
+                fprintf(stderr, "ai path start: car=%d start_m=%.1f (>=3.5)\n", id,
+                        (double)start_m);
             }
         }
     }
