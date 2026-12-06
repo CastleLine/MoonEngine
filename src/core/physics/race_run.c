@@ -1452,6 +1452,7 @@ int gt4_race_run_ai_difficulty(const gt4_race_run *r)
    when a value actually differs. */
 static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 {
+    static const float pace[5] = {1.f, .90f, .95f, 1.f, 1.05f};
     uint32_t sess = GT4_U32(car + CAR_SESSION);
     int player = (int)GT4_U8(car + CAR_PLAYER);
     uint32_t prof = sess ? GT4_U32(sess + 0x10024u + (uint32_t)player * 4u) : 0;
@@ -1477,6 +1478,10 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
             changed = 1;
         }
     }
+    {
+        int player = (int)GT4_U8(car + CAR_PLAYER);
+        gt4_ai_set_lab_pace(player, mode >= 0 && mode <= 4 ? pace[mode] : 1.f);
+    }
     if (id == 0 && mode == r->ai_hero_difficulty && !r->ai_hero_profile_logged) {
         r->ai_hero_profile_logged = 1;
         fprintf(stderr,
@@ -1492,7 +1497,13 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 
 static void ai_diff_apply(gt4_race_run *r)
 {
-    static const float tmode[5] = {0.f, .75f, .85f, .95f, 1.10f};
+    static float tmode[5] = {0.f, .75f, .85f, .95f, .85f};
+    const char *rt = getenv("MOON_AI_RUTHLESS_T");
+    if (rt && *rt) {
+        float t = strtof(rt, NULL);
+        if (t > 0.f && t <= 2.f)
+            tmode[4] = t;
+    }
     if (!r)
         return;
     if (r->ai_lab_drive) {

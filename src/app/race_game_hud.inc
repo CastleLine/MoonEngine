@@ -971,7 +971,7 @@ static float lab_profile_ceil(uint32_t car)
 
 static float lab_mode_t(const race_game *g, int id)
 {
-    static const float tmode[5] = {0.f, .75f, .85f, .95f, 1.10f};
+    static const float tmode[5] = {0.f, .75f, .85f, .95f, .85f};
     int all = race_game_ai_lab_all();
     int mode = all >= 0 ? all : (id == 0 && g->lab_hero >= 0 ? g->lab_hero : g->ai_difficulty);
     return mode >= 0 && mode <= 4 ? tmode[mode] : 0.f;
