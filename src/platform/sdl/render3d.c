@@ -112,7 +112,7 @@ static GLuint wheel_program, wheel_vao;
 static struct {
     GLint points, extent, source, scanmask, copy;
 } WU;
-#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST)
+#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
 /* Diagnostic choices are sampled at the view boundary, not for every mesh. */
 static struct {
     int cache_materials, batch_opaque, spatial, texture_filter, car_shadows, material_shading, reflection_quality, shadow_map_quality, shadow_filter, modern_lighting, daylight, solar_hour, solar_cycle;
@@ -207,6 +207,14 @@ int r3d_resident_reflections(void)
     static r3d_env_slot cpu;
     return scene_resident_reflections && !r3d_env_flag("MOON_REFLECTION_CPU", &cpu);
 }
+#endif
+#ifdef __ANDROID__
+void r3d_scene_options(int spatial, int resident_reflections)
+{
+    (void)spatial;
+    (void)resident_reflections;
+}
+int r3d_resident_reflections(void) { return 1; }
 #endif
 static r3d_stats frame_stats;
 static unsigned measure_light_frames, measure_light_draws, measure_light_sum, measure_light_max;
@@ -1034,7 +1042,7 @@ void r3d_begin(float x, float y, float w, float h, const tex1_image *environment
     accumulate_work(&completed_work, &frame_stats);
     memset(&frame_stats, 0, sizeof frame_stats);
     r3d_env_frame++;
-#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST)
+#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
     static r3d_env_slot reference_env, repeat_env, no_batch_env, flat_env;
     int reference = r3d_env_flag("MOON_RENDER_REFERENCE", &reference_env);
     pc_submission.cache_materials = !reference;
@@ -1918,6 +1926,9 @@ static void draw_mesh(r3d_mesh *mesh, const r3d_view *view, const r3d_lights *li
     static r3d_env_slot uncached;
     int cache_textures = !r3d_env_flag("MOON_SWITCH_UNCACHED", &uncached);
     int batch_opaque = cache_textures;
+#elif defined(__ANDROID__)
+    int cache_textures = 1;
+    int batch_opaque = 1;
 #else
     int cache_textures = pc_submission.cache_materials;
     int batch_opaque = pc_submission.batch_opaque;
@@ -1929,7 +1940,7 @@ static void draw_mesh(r3d_mesh *mesh, const r3d_view *view, const r3d_lights *li
     int no_reflect = r3d_env_flag("MOON_NO_REFLECT", &no_reflect_env);
     int only_reflect = r3d_env_flag("MOON_ONLY_REFLECT", &only_reflect_env);
     int spatial = 0;
-#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST)
+#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
     /* Authored course lists already restrict model ranges. A global spatial
        query is useful for unrestricted meshes, especially reflection scenery. */
     spatial =

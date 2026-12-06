@@ -6066,6 +6066,7 @@ int main(int argc, char **argv)
                     const char *comma = strchr(end, ',');
                     if (now < when)
                         break;
+#if !defined(__SWITCH__)
                     {
                         int wx = 0, wy = 0;
                         if (video_ui_to_window((float)u, (float)v, &wx, &wy)) {
@@ -6097,6 +6098,7 @@ int main(int argc, char **argv)
                                     u, v, act, now, wx, wy);
                         }
                     }
+#endif
                     lab_mouse_at = comma ? comma + 1 : end;
                 }
             }

@@ -1,6 +1,7 @@
 /* P: local file operations added to the disc's actual slide/MusicRoot Jukebox. */
 #include "pcm_music.h"
 #include <stdarg.h>
+#include <unistd.h>
 
 /* Diagnostics survive a GUI launch: same append/flush/cap pattern as presence.log. */
 static void mlj_log(const char *fmt, ...)

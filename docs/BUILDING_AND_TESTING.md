@@ -145,3 +145,82 @@ captures must never be committed or shipped.
 
 The [fidelity record](FIDELITY.md) states each comparison's scope and tolerance.
 A passing oracle does not certify every possible race or rendered frame.
+
+## Release builds: Android APK (Linux host)
+
+CURL is the HTTP transport behind `moon_http_get`: GitHub release checks and
+asset downloads (`app_update_*`) and the launcher's music downloader. On
+Android the NDK has no libcurl. The build uses the platform HTTP stack instead:
+`src/app/moon_http_android.c` calls `GameActivity.httpGet`, a Java
+`HttpURLConnection` with the app's INTERNET permission. No CURL is linked on
+Android and the update check/download keep working. (The music downloader's
+ffmpeg child process is not available on Android and returns an error.)
+
+Exact working command (Gradle 8.13, JDK 21, SDK 36, NDK 27.2):
+
+```bash
+cd /home/or/moonengine
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 \
+ANDROID_HOME=$HOME/android-sdk \
+ANDROID_SDK_ROOT=$HOME/android-sdk \
+$HOME/gradle/gradle-8.13/bin/gradle --no-daemon -p android \
+  -PmoonSdl=$PWD/build/android-deps/sdl2-src \
+  -PmoonPython=$(which python3) :app:assembleDebug
+```
+
+`android/app/build.gradle` reads `MOON_VERSION` from the root `CMakeLists.txt`
+(`0.5.1`) and writes it as `versionName`.
+
+Artifact:
+
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+size   10295511
+sha256 05af4083cca7d943f777219e12a533e1dc396eb516713b2477df061c30e4b036
+aapt dump badging ... | grep versionName
+versionName='0.5.1'
+```
+
+## Release builds: Switch NRO (Docker on Linux)
+
+The devkitPro image does not ship pycparser, which `cmake/ReplayMath.cmake`
+requires. Install the Debian package inside the same container invocation:
+
+```bash
+docker run --rm -v /home/or/moonengine:/src \
+  -v /mnt/ssd/moon-switch-build-fresh:/build -w /src \
+  devkitpro/devkita64 bash -lc '
+    apt-get update -qq &&
+    apt-get install -y -qq python3-pycparser >/dev/null &&
+    cmake -S /src -B /build -DCMAKE_TOOLCHAIN_FILE=/src/cmake/Switch.cmake &&
+    cmake --build /build -j4'
+```
+
+The package is `python3-pycparser` (Debian bookworm, version 2.21; the CMake
+check only needs the import). The resulting NRO is copied to the release path:
+
+```
+/mnt/ssd/moon-switch-build/MoonEngine.nro
+size   29130605
+sha256 54a13df0e5dd2aceebafcc8b9cab1e8c9897ce9697f15ded24c5015dd6c6c2c6
+strings -a ... | grep 0.5.1
+0.5.1
+v0.5.1 dev
+```
+
+Switch-specific build fixes in this pass: `hud_font.c` is in the Switch launcher
+sources; the deko path supplies `plat_video_view_rect` and a no-op
+`r3d_mesh_update_bounds`; the AI-lab mouse/trail overlays and the child-process
+music downloader are not compiled for Switch.
+
+## Linux regression after the platform work
+
+```bash
+cmake --build build-linux --target MoonEngine -j4
+MOON_RACE_FRAME_SHOT=/tmp/g34_update2_normal.png MOON_RACE_FRAME_AT=600 \
+  timeout 300 xvfb-run -a ./build-linux/MoonEngine \
+  "/mnt/ssd/gt4/Gran Turismo 4 (USA) (v2.00).iso" --drive \
+  --race-course tsukuba --race-car ka_01 --config-file /tmp/base.cfg \
+  --window 1280x720 --bench-frames 620
+# differing_pixels 0 max 0; 0 lab lines
+```

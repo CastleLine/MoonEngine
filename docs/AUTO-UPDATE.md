@@ -59,8 +59,10 @@ was rebuilt in this pass.
 
 ## Android
 
-`src/app/app_update_android.inc` checks the GitHub API with libcurl, downloads
-the APK into the app cache, and calls `GameActivity.installApk(path, sha256)`.
+`src/app/app_update_android.inc` checks the GitHub API through the platform
+HTTP stack (`moon_http_android.c` -> `GameActivity.httpGet`, Java
+`HttpURLConnection`; no libcurl in the APK), downloads the APK into the app
+cache, and calls `GameActivity.installApk(path, sha256)`.
 The Java method verifies SHA-256, builds a FileProvider
 `content://org.moonengine.android.fileprovider/<name>` URI, and starts
 `ACTION_VIEW` with `application/vnd.android.package-archive`. The native side

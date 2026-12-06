@@ -494,6 +494,13 @@ int r3d_mesh_update_positions(r3d_mesh *mesh, const float (*positions)[3], unsig
     std::memcpy(nd_cpu(mesh->vertices), mesh->cpu.data(), count * sizeof(Vertex));
     return 1;
 }
+void r3d_mesh_update_bounds(r3d_mesh *mesh, const gt4_model *model)
+{
+    /* deko3d culls from the uploaded vertex buffer, not GL group bounds. */
+    (void)mesh;
+    (void)model;
+}
+
 int r3d_mesh_update_colours(r3d_mesh *mesh, const gt4_model *model)
 {
     if (!mesh || !model || mesh->transient || model->skin || model->morph ||

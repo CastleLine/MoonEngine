@@ -1111,6 +1111,9 @@ int video_fsr_available(void)
     return fsr_available();
 }
 
+#ifdef __ANDROID__
+void video_set_scene_scale(int percent) { (void)percent; }
+#endif
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
 static int scene_antialiasing, scene_render_scale = 2, scene_size_limit;
 void video_set_scene_scale(int percent)

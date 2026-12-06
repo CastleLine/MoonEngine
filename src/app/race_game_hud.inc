@@ -801,6 +801,7 @@ static int path_build(const race_view *view, const gt4_assist_line *line, int st
     return n;
 }
 
+#ifndef __SWITCH__
 static void draw_intent_trails(race_game *g, double dt)
 {
     enum { PATH_POINTS = 96, NORMAL_POINTS = 64 };
@@ -952,6 +953,7 @@ static void draw_intent_trails(race_game *g, double dt)
         }
     }
 }
+#endif
 
 static float lab_profile_ceil(uint32_t car)
 {
@@ -1515,7 +1517,9 @@ static void draw_ai_lab(race_game *g, double dt)
     }
     if (!g->hud)
         return;
+#ifndef __SWITCH__
     draw_intent_trails(g, dt);
+#endif
     draw_lab_panel(g);
     draw_lab_calc(g, dt);
     draw_lab_act(g, dt);

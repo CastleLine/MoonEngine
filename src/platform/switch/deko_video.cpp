@@ -612,6 +612,17 @@ float video_view_height(void)
 {
     return view_h;
 }
+void plat_video_view_rect(int *w, int *h, int *x, int *y)
+{
+    if (w)
+        *w = (int)(view_w + .5f);
+    if (h)
+        *h = (int)(view_h + .5f);
+    if (x)
+        *x = (int)(content_x + .5f);
+    if (y)
+        *y = (int)(off_y + .5f);
+}
 void video_viewport(float x, float y, float w, float h, int *vx, int *vy, int *vw, int *vh)
 {
     *vx = (int)std::floor(off_x + x * scale_x + .5f);

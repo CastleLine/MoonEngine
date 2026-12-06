@@ -126,6 +126,13 @@ static int md_verify(const char *path)
     return md_verify_manifest(path, MD_TOOL_BYTES, MD_TOOL_SHA);
 }
 #else
+#if defined(__SWITCH__) || defined(__ANDROID__)
+static int md_spawn(char *const argv[], md_line_fn fn, void *user)
+{
+    (void)argv; (void)fn; (void)user;
+    return -1; /* no child processes on the homebrew NRO */
+}
+#else
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -162,6 +169,7 @@ static int md_spawn(char *const argv[], md_line_fn fn, void *user)
     waitpid(pid, &status, 0);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }
+#endif
 #endif
 
 static void md_start(void);
@@ -584,11 +592,13 @@ void app_music_download_open(void)
     md.active = 1;
     SDL_StartTextInput();
     md.font[0] = 0;
+#ifndef __SWITCH__
     if (app_video_settings && app_video_settings->rows[34]) {
         ui_widget *label = ui_widget_child(app_video_settings->rows[34], "label");
         const char *face = label && label->src ? mp_string(label->src, "font") : NULL;
         if (face) snprintf(md.font, sizeof md.font, "%s", face);
     }
+#endif
     const char *prefill = getenv("MOON_DOWNLOAD_URL");
     if (prefill && !md.url[0])
         snprintf(md.url, sizeof md.url, "%s", prefill);

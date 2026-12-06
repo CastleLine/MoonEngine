@@ -12,9 +12,13 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.security.MessageDigest;
 import org.libsdl.app.SDLActivity;
 
@@ -103,6 +107,34 @@ public final class GameActivity extends SDLActivity {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
         return true;
+    }
+
+    /** Native moon_http_get: GitHub API/asset and music downloads. */
+    public byte[] httpGet(String url, int limit) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream");
+            if (c.getResponseCode() != 200) return null;
+            try (InputStream in = c.getInputStream();
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[1 << 16];
+                int read, total = 0;
+                while ((read = in.read(buffer)) > 0) {
+                    total += read;
+                    if (total > limit) return null;
+                    out.write(buffer, 0, read);
+                }
+                return out.toByteArray();
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private static String sha256(File file) throws Exception {

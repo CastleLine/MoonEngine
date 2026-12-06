@@ -3530,6 +3530,7 @@ static void lab_open(race_game *g)
     race_lab_lists_load(g);
     /* the cursor must be free while the menu owns it */
     SDL_SetRelativeMouseMode(SDL_FALSE);
+#ifndef __SWITCH__
     {
         int wx = 0, wy = 0;
         float x = 320.f, y = 224.f;
@@ -3544,6 +3545,7 @@ static void lab_open(race_game *g)
         g->lab_row = lab_hit_row(&l, x, y);
         g->lab_button = lab_hit_button(&l, x, y);
     }
+#endif
     fprintf(stderr, "ai lab: menu open\n");
 }
 

@@ -1424,11 +1424,13 @@ static int focus(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     (void)argv;
     video_settings *s = data;
     ui_widget *w = ah_host_data(self);
+#ifndef __SWITCH__
     if (w == s->rows[59]) {
         ui_set_tooltips(s->page, "Download songs or playlists from the internet into your Music folder.");
         *ret = ah_int(2);
         return 0;
     }
+#endif
 #ifdef __SWITCH__
     if (w == s->choices[9]) {
         ui_set_tooltips(
