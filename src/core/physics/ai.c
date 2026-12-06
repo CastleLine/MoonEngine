@@ -851,6 +851,19 @@ int gt4_ai_model(uint32_t obj)
     int held = 0, dir = 0, reverse = 0, moving = 0, fine; /* sp4C, sp3C, sp40, sp5C, fp */
     uint32_t h_front, h_rear;
 
+    if (getenv("MOON_AI_SETTINGS_TRACE")) {
+        static int once;
+        if (!once) {
+            once = 1;
+            fprintf(stderr,
+                    "ai settings: flags5=%u enable8=%u aim78=%.3f aim7c=%.3f rate80=%.3f "
+                    "cap84=%.3f lo88=%.3f hi8c=%.3f\n",
+                    GT4_U8(AI_SETTINGS + 5), GT4_U8(AI_SETTINGS + 8),
+                    (double)GT4_F32(AI_SETTINGS + 0x78), (double)GT4_F32(AI_SETTINGS + 0x7c),
+                    (double)GT4_F32(AI_SETTINGS + 0x80), (double)GT4_F32(AI_SETTINGS + 0x84),
+                    (double)GT4_F32(AI_SETTINGS + 0x88), (double)GT4_F32(AI_SETTINGS + 0x8c));
+        }
+    }
     if ((uint8_t)(GT4_U8(b + CAR_BLOCK_DRIVING_CONTROL_MODE) - 1) < 2)
         held = GT4_U8(b + CAR_BLOCK_UNK_4BC) != 0;
     if (held)

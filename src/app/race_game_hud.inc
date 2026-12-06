@@ -997,29 +997,12 @@ static void draw_ai_lab(race_game *g, double dt)
         g->lab_contact_now = g_lab_aware.contact;
         if (g->lab_contact_now)
             g->lab_contact_frames++;
-        /* Field-wide actuation: every present car turns its chosen offset
-           into its own steering, once per simulation frame. CRUISE/ABORT
-           write nothing; VANILLA is still refused in the core. */
-        if (g_lab_aware.n > 0) {
-            unsigned f = gt4_race_run_frames(g->run);
-            if (f != g->lab_apply_frame) {
-                g->lab_apply_frame = f;
-                for (int i = 0; i < g_lab_aware.n; i++) {
-                    gt4_ai_car *c = &g_lab_aware.car[i];
-                    if (!c->present)
-                        continue;
-                    c->applied_lateral = gt4_race_run_ai_apply_lateral(
-                        g->run, i, c->lateral_cmd, c->clear_l, c->clear_r,
-                        g->lab_aggression);
-                }
-            }
-        }
         if (g->lab_act_on)
             lab_act_from_aware(g);
         for (int i = 0; i < g_lab_aware.n; i++) {
             const gt4_ai_car *c = &g_lab_aware.car[i];
             int mode = 0;
-            if (!c->present)
+            if (!c->present || c->id != 0)
                 continue;
             if (c->decision == GT4_AI_OVERTAKE && c->ahead_id >= 0 && c->gap >= 2.f &&
                 c->gap <= 14.f)

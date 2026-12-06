@@ -188,6 +188,16 @@ later through the existing profile trims; DEFEND brakes 5 m later. Hero
 RUTHLESS vs field EASY, 60 s: swaps `t=35.0 6->5` and `t=55.7 5->4` (2).
 Hero vs field RUTHLESS, 90 s: 2 swaps. Vanilla A/B: 0 pixels.
 
+### GT4 AI study
+
+`docs/AI-LAYER-STUDY.md` maps the profile fields, the aim-offset
+`AI_SETTINGS` defaults (flags5=7, aim78=0.099/aim7c=0.999, cap84=0.499), and
+the real pass commit: `nearby_follow` sets want-to-pass only under 5 m, then
+`lane_change` holds a lane move 180 steps. The external steering write was
+removed. Whitelisted hero trims (target/brake) plus GT4's own lane change gave
+2 swaps in 60 s, hero RUTHLESS vs field EASY:
+`t=34.9 6->5`, `t=55.2 5->4`. Vanilla A/B 0 pixels.
+
 ## 6. Gate table
 
 | # | gate | result | number |
