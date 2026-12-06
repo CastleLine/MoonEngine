@@ -493,18 +493,20 @@ static void intent_cross(float x, float y, const uint8_t c[4])
 
 static void draw_intent_trails(race_game *g)
 {
-    enum { INTENT_POINTS = 8 };
-    static unsigned last_sec = ~0u;
+    enum { INTENT_POINTS = 30 };
+    static unsigned last_sec = ~0u, last_ribbon_sec = ~0u;
     int trails = 0, count[6] = {0};
     unsigned sec;
     if (!g || !g->run || !g->view || g->ai_lab_view != AI_LAB_TOP_VIEW)
         return;
+    sec = gt4_race_run_frames(g->run) / 60u;
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
         float dx, dz, dist, ux, uz, len = 0.f, ex = 0.f, ez = 0.f;
-        float pts[INTENT_POINTS][2];
+        float sx, sz, pts[INTENT_POINTS][2];
         int ok[INTENT_POINTS] = {0}, drawn = 0, end_ok = 0, off = 0;
-        float end_px = -1.f, end_py = -1.f;
+        float end_px = -1.f, end_py = -1.f, start_px = 0.f, start_py = 0.f;
+        uint8_t col[4];
         if (!c->present)
             continue;
         if (!isfinite(c->pred_x) || !isfinite(c->pred_z))
@@ -516,7 +518,10 @@ static void draw_intent_trails(race_game *g)
             continue;
         ux = dx / dist;
         uz = dz / dist;
-        /* Try 15 m first; if its end is still outside, retry 8 m. */
+        /* Start at the nose, not under the body. */
+        sx = c->x + sinf(c->heading) * 1.2f;
+        sz = c->z + cosf(c->heading) * 1.2f;
+        /* 15 m first, 8 m retry if that clipped end is outside. */
         for (int attempt = 0; attempt < 2 && !end_ok; attempt++) {
             float try_len = attempt ? 8.f : fminf(dist, 15.f);
             float wx = c->x + ux * try_len;
@@ -539,9 +544,9 @@ static void draw_intent_trails(race_game *g)
         if (!end_ok)
             continue;
         for (int k = 0; k < INTENT_POINTS; k++) {
-            float t = .15f + .85f * (float)k / (float)(INTENT_POINTS - 1);
-            float wx = c->x + (ex - c->x) * t;
-            float wz = c->z + (ez - c->z) * t;
+            float t = (float)k / (float)(INTENT_POINTS - 1);
+            float wx = sx + (ex - sx) * t;
+            float wz = sz + (ez - sz) * t;
             float px, py, dep;
             if (!race_view_world_to_screen(g->view, (float[3]){wx, c->y + .4f, wz}, &px, &py,
                                            &dep) ||
@@ -552,51 +557,62 @@ static void draw_intent_trails(race_game *g)
             pts[k][0] = px;
             pts[k][1] = py;
             ok[k] = 1;
+            if (k == 0) {
+                start_px = px;
+                start_py = py;
+            }
         }
         if (off > INTENT_POINTS / 2)
             continue;
-        {
-            uint8_t col[4];
-            intent_colour(c->decision, col);
-            for (int k = 0; k < INTENT_POINTS - 1; k++) {
-                float sdx, sdy, slen, nx, ny;
-                float q[4][2];
-                if (k % 3 == 2 || !ok[k] || !ok[k + 1])
-                    continue; /* dash 2 on / 1 off */
-                sdx = pts[k + 1][0] - pts[k][0];
-                sdy = pts[k + 1][1] - pts[k][1];
-                slen = sqrtf(sdx * sdx + sdy * sdy);
-                if (slen < .01f)
-                    continue;
-                nx = -sdy / slen * 1.25f;
-                ny = sdx / slen * 1.25f;
-                q[0][0] = pts[k][0] + nx;
-                q[0][1] = pts[k][1] + ny;
-                q[1][0] = pts[k + 1][0] + nx;
-                q[1][1] = pts[k + 1][1] + ny;
-                q[2][0] = pts[k + 1][0] - nx;
-                q[2][1] = pts[k + 1][1] - ny;
-                q[3][0] = pts[k][0] - nx;
-                q[3][1] = pts[k][1] - ny;
-                plat_draw_solid_quad(q, col);
-                drawn = 1;
+        intent_colour(c->decision, col);
+        for (int k = 0; k < INTENT_POINTS - 1; k++) {
+            float sdx, sdy, slen, nx, ny, ext;
+            float q[4][2];
+            if (!ok[k] || !ok[k + 1])
+                continue;
+            sdx = pts[k + 1][0] - pts[k][0];
+            sdy = pts[k + 1][1] - pts[k][1];
+            slen = sqrtf(sdx * sdx + sdy * sdy);
+            if (slen < .01f)
+                continue;
+            nx = -sdy / slen * 1.5f; /* 3 px wide */
+            ny = sdx / slen * 1.5f;
+            ext = .5f; /* 1 px overlap between consecutive quads */
+            {
+                float ax = pts[k][0] - sdx / slen * ext;
+                float ay = pts[k][1] - sdy / slen * ext;
+                float bx = pts[k + 1][0] + sdx / slen * ext;
+                float by = pts[k + 1][1] + sdy / slen * ext;
+                q[0][0] = ax + nx;
+                q[0][1] = ay + ny;
+                q[1][0] = bx + nx;
+                q[1][1] = by + ny;
+                q[2][0] = bx - nx;
+                q[2][1] = by - ny;
+                q[3][0] = ax - nx;
+                q[3][1] = ay - ny;
             }
-            if (ok[INTENT_POINTS - 1]) {
-                intent_cross(pts[INTENT_POINTS - 1][0], pts[INTENT_POINTS - 1][1], col);
-                drawn = 1;
-            }
+            plat_draw_solid_quad(q, col);
+            drawn = 1;
+        }
+        if (ok[INTENT_POINTS - 1]) {
+            intent_cross(pts[INTENT_POINTS - 1][0], pts[INTENT_POINTS - 1][1], col);
+            drawn = 1;
         }
         if (drawn) {
             trails++;
             if (c->decision >= 0 && c->decision < 6)
                 count[c->decision]++;
-            if (getenv("MOON_AI_LAB_TRACE"))
+            if (getenv("MOON_AI_LAB_TRACE") && sec != last_ribbon_sec) {
+                last_ribbon_sec = sec;
                 fprintf(stderr,
-                        "ai intent seg: car=%d decision=%d len=%.1f end_px=%.0f end_py=%.0f\n",
-                        c->id, c->decision, len, end_px, end_py);
+                        "ai intent ribbon: n=%d col=%d,%d,%d a=(%.0f,%.0f) b=(%.0f,%.0f) "
+                        "len_m=%.1f\n",
+                        INTENT_POINTS, col[0], col[1], col[2], start_px, start_py, end_px,
+                        end_py, len);
+            }
         }
     }
-    sec = gt4_race_run_frames(g->run) / 60u;
     if (getenv("MOON_AI_LAB_TRACE") && sec != last_sec) {
         last_sec = sec;
         fprintf(stderr,

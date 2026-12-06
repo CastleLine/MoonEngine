@@ -157,13 +157,13 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-The intent trail keeps `ai_predict`'s direction but clips it: first 15 m,
-then 8 m if the 15 m end is outside the frame, 8 samples, 2.5 px dashed
-segments (2 on / 1 off), 8 px end cross
-(`src/app/race_game_hud.inc:467-610`). The 20 s 18 m proof
-`/tmp/intent4.png` drew 1 trail, `OVERTAKE` green, with the clipped 8 m end at
-`end_px=139 end_py=66`; `ai intent: trails=1 ... overtake=1` at frame 1200
-(`/tmp/intent4.log`). The trail runs forward of the car on the asphalt.
+The intent trail keeps `ai_predict`'s direction but clips it (15 m, then 8 m
+if needed) and draws one continuous 30-point ribbon from 1.2 m ahead of the
+car: 3 px wide quads with 1 px overlap, no dashes, 8 px end cross
+(`src/app/race_game_hud.inc:467-620`). The 20 s 18 m proof `/tmp/intent5.png`
+logged `ai intent ribbon: n=30 ... b=(139,66) len_m=8.0` and
+`ai intent: trails=1 ... overtake=1` at frame 1200 (`/tmp/intent5.log`), so the
+green OVERTAKE ribbon ends inside the frame on the asphalt ahead.
 
 ## 6. Gate table
 
