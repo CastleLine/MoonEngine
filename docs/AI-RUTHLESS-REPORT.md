@@ -157,13 +157,13 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-The intent ribbon is a 16 px to 6 px translucent band (alpha 110) with a
-40%-width core (alpha 210) and solid arrowhead (alpha 230)
-(`src/app/race_game_hud.inc:488-690`). The clipped end is smoothed per car in
-the car frame (0.25 per frame) and the drawn tip is slew-limited to 1.8 px a
-frame. Proof `/tmp/intent8.png` logs
-`ai intent smooth: car=0 raw_len=8.0 smooth_len=7.9 step_px=1.80` and
-`max=1.80 avg30=1.80`; `/tmp/intent8.mp4` is 6.0 s 960x540.
+The intent ribbon is now one platform triangle-strip band per layer:
+`plat_draw_band` (`src/platform/sdl/video_gl.c:1629`) draws 24 points with
+miter joins clamped to 2x width, 16->6 px alpha 150 plus a 6->2.4 px alpha 220
+core, and one arrowhead quad (`src/app/race_game_hud.inc:671-690`). Proof
+`/tmp/intent9.png` logs `ai intent band2: n=24 w0=16.0 w1=6.0 draw_calls=1`;
+`/tmp/intent9.mp4` is 6.0 s 960x540. Normal HUD A/B stayed at 0 differing
+pixels.
 
 ## 6. Gate table
 

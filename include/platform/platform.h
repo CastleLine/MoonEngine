@@ -86,6 +86,9 @@ void plat_draw_quad(const plat_texture *t, float x, float y, float w, float h, f
 /* Solid convex quad, vertices TL/TR/BL/BR; also accepts a degenerate
    triangle. Native vector fills use the same batched 2D renderer. */
 void plat_draw_solid_quad(const float xy[4][2], const uint8_t color[4]);
+/* One triangle-strip band through n points, width lerped w0..w1 with a miter
+   join capped at 2x width. Same 2D ortho path as plat_draw_solid_quad. */
+void plat_draw_band(const float (*pts)[2], int n, float w0, float w1, const uint8_t rgba[4]);
 /* Fixed RGB blend coefficient in 0..1, without RGBA byte quantization.
    Used for captured menu surfaces and solid transition overlays. */
 void plat_draw_quad_blend(const plat_texture *t, float x, float y, float w, float h, float u0,

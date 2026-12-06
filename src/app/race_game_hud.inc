@@ -508,7 +508,7 @@ static void intent_band_quad(const float p0[2], const float p1[2], float w0, flo
 
 static void draw_intent_trails(race_game *g)
 {
-    enum { INTENT_POINTS = 30 };
+    enum { INTENT_POINTS = 24 };
     static unsigned last_sec = ~0u, last_ribbon_sec = ~0u;
     static const gt4_race_run *sm_run;
     static float sm_f[MOON_MAX_CARS], sm_s[MOON_MAX_CARS];
@@ -675,23 +675,11 @@ static void draw_intent_trails(race_game *g)
         if (off > INTENT_POINTS / 2)
             continue;
         intent_colour(c->decision, col);
-        for (int k = 0; k < INTENT_POINTS - 1; k++) {
-            float b0, b1;
-            uint8_t band[4], core[4];
-            if (!ok[k] || !ok[k + 1])
-                continue;
-            b0 = 16.f - 10.f * (float)k / (float)(INTENT_POINTS - 1);
-            b1 = 16.f - 10.f * (float)(k + 1) / (float)(INTENT_POINTS - 1);
-            band[0] = col[0];
-            band[1] = col[1];
-            band[2] = col[2];
-            band[3] = 110;
-            core[0] = col[0];
-            core[1] = col[1];
-            core[2] = col[2];
-            core[3] = 210;
-            intent_band_quad(pts[k], pts[k + 1], b0, b1, band);
-            intent_band_quad(pts[k], pts[k + 1], b0 * .4f, b1 * .4f, core);
+        {
+            uint8_t band[4] = {col[0], col[1], col[2], 150};
+            uint8_t core[4] = {col[0], col[1], col[2], 220};
+            plat_draw_band((const float (*)[2])pts, INTENT_POINTS, 16.f, 6.f, band);
+            plat_draw_band((const float (*)[2])pts, INTENT_POINTS, 6.f, 2.4f, core);
             drawn = 1;
         }
         {
@@ -721,9 +709,8 @@ static void draw_intent_trails(race_game *g)
                 count[c->decision]++;
             if (getenv("MOON_AI_LAB_TRACE") && sec != last_ribbon_sec) {
                 last_ribbon_sec = sec;
-                fprintf(stderr,
-                        "ai intent band: w0=%.1f w1=%.1f core=%.1f alpha=%d len_m=%.1f\n",
-                        16.f, 16.f - 10.f / (float)(INTENT_POINTS - 1), 6.4f, 110, len);
+                fprintf(stderr, "ai intent band2: n=%d w0=%.1f w1=%.1f draw_calls=1\n",
+                        INTENT_POINTS, 16.f, 6.f);
                 fprintf(stderr,
                         "ai intent smooth: car=%d raw_len=%.1f smooth_len=%.1f step_px=%.2f\n",
                         c->id, raw_len, smooth_len, step_px);

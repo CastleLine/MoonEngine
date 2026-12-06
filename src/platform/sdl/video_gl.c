@@ -1626,6 +1626,109 @@ void plat_draw_solid_quad(const float xy[4][2], const uint8_t c[4])
     quad(0, 0, x, y, uv, uv, colors);
 }
 
+void plat_draw_band(const float (*pts)[2], int n, float w0, float w1, const uint8_t rgba[4])
+{
+    enum { BAND_MAX = 64 };
+    vertex2d verts[BAND_MAX * 2];
+    float half, lx, ly;
+    if (!pts || n < 2 || n > BAND_MAX)
+        return;
+    video_flush2d();
+    for (int i = 0; i < n; i++) {
+        float tx = 0.f, ty = 0.f, tl, nx, ny, scale = 1.f;
+        if (i > 0) {
+            float dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+            float dl = sqrtf(dx * dx + dy * dy);
+            if (dl > .0001f) {
+                tx += dx / dl;
+                ty += dy / dl;
+            }
+        }
+        if (i < n - 1) {
+            float dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+            float dl = sqrtf(dx * dx + dy * dy);
+            if (dl > .0001f) {
+                tx += dx / dl;
+                ty += dy / dl;
+            }
+        }
+        tl = sqrtf(tx * tx + ty * ty);
+        if (tl < .0001f) {
+            tx = 1.f;
+            ty = 0.f;
+        } else {
+            tx /= tl;
+            ty /= tl;
+        }
+        nx = -ty;
+        ny = tx;
+        if (i > 0 && i < n - 1) {
+            float dx = pts[i + 1][0] - pts[i - 1][0];
+            float dy = pts[i + 1][1] - pts[i - 1][1];
+            float dl = sqrtf(dx * dx + dy * dy);
+            if (dl > .0001f) {
+                float c = (dx / dl) * tx + (dy / dl) * ty;
+                if (c > .0001f) {
+                    scale = 1.f / c;
+                    if (scale > 2.f)
+                        scale = 2.f; /* miter clamp: 2x width */
+                }
+            }
+        }
+        half = (w0 + (w1 - w0) * (float)i / (float)(n - 1)) * .5f * scale;
+        lx = nx * half;
+        ly = ny * half;
+        verts[i * 2] = (vertex2d){pts[i][0] + lx + side_margin, pts[i][1] + ly, 0.f, 0.f,
+                                  {rgba[0], rgba[1], rgba[2], rgba[3]}};
+        verts[i * 2 + 1] = (vertex2d){pts[i][0] - lx + side_margin, pts[i][1] - ly, 0.f, 0.f,
+                                      {rgba[0], rgba[1], rgba[2], rgba[3]}};
+    }
+    glUseProgram(program2d);
+    glUniform2f(u_view2d, view_w + 2 * side_margin, view_h);
+    glUniform1i(u_tex2d, 0);
+    glUniform1i(u_kind2d, 0);
+    glUniform1i(u_filter2d, ui_filter);
+    glUniform1f(u_text2d, text_sharpness);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, white_tex);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (ui_panel_on) {
+        glViewport(ui_panel_x, ui_panel_y, ui_panel_w, ui_panel_h);
+        int x = ui_panel_x, y = ui_panel_y, w = ui_panel_w, h = ui_panel_h;
+        if (ui_clip_on) {
+            int right = x + w, bottom = y + h;
+            if (ui_clip_x > x)
+                x = ui_clip_x;
+            if (ui_clip_y > y)
+                y = ui_clip_y;
+            if (ui_clip_x + ui_clip_w < right)
+                right = ui_clip_x + ui_clip_w;
+            if (ui_clip_y + ui_clip_h < bottom)
+                bottom = ui_clip_y + ui_clip_h;
+            w = right > x ? right - x : 0;
+            h = bottom > y ? bottom - y : 0;
+        }
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x, y, w, h);
+    } else
+        glViewport((GLint)content_x, (GLint)off_y, (GLsizei)(content_width + .5f),
+                   (GLsizei)(view_h * scale_y + .5f));
+    glBindVertexArray(vao2d);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo2d);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)(n * 2 * sizeof(vertex2d)), verts);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, n * 2);
+    if (profile_frames) {
+        profile_draws++;
+        profile_quads += n - 1;
+    }
+    moon_vk_gpu_mark("ui_end");
+}
+
 void plat_draw_quad_blend(const plat_texture *t, float x, float y, float w, float h, float u0,
                           float v0, float u1, float v1, const uint8_t color[4], float factor)
 {
