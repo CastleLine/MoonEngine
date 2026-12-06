@@ -157,14 +157,15 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-In the top camera only, every present car gets a six-point dashed forward trail
-through `ai_predict` extended to 2 s and shifted by `lateral_cmd`, plus a cross
-at the intended point (`src/app/race_game_hud.inc:494-556`). Colours:
-OVERTAKE green, ABORT red, DEFEND blue, FOLLOW yellow, CRUISE/LET white. The
-history breadcrumb is suppressed in the top camera (`src/app/race_game.c:4495`)
-and bare `--cam-top` now defaults to 25 m (`src/app/main.c:4863`). The 20 s
-960x540 proof frame `/tmp/intent_top.png` drew 1 on-screen trail at frame 1200,
-coloured OVERTAKE (green); the other cars were outside the 25 m view.
+In the top camera only, every present car gets an 8-segment forward trail
+from 1.5 m ahead to 1 s of travel, 2.5 px wide, dash 2 on / 1 off, plus an
+8 px cross at the intended point (`src/app/race_game_hud.inc:467-585`).
+Colours: OVERTAKE green, ABORT red, DEFEND blue, FOLLOW yellow, CRUISE/LET
+white. The history breadcrumb is suppressed in the top camera
+(`src/app/race_game.c:4495`) and bare `--cam-top` now defaults to 18 m
+(`src/app/main.c:4863`). The 20 s 960x540 proof frame `/tmp/intent2.png` drew
+1 on-screen trail (8 segments) at frame 1200, coloured OVERTAKE (green); the
+other cars were outside the 18 m view.
 
 ## 6. Gate table
 

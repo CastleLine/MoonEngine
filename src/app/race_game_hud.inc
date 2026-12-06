@@ -464,10 +464,10 @@ static void draw_lab_act(race_game *g, double dt)
     }
 }
 
-/* Forward intent trails: top camera only. Six sample points from just ahead
-   of the car through ai_predict's projection, extended to 2 s and shifted by
-   the chosen lateral offset. Dashed squares plus a cross at the intended
-   point, coloured by the car's decision. */
+/* Forward intent trails: top camera only. Eight segments from 1.5 m ahead
+   to one second of travel, following ai_predict's direction and the chosen
+   lateral offset. Dash 2 on / 1 off, 2.5 px wide, coloured by decision. */
+#define INTENT_SEGMENTS 8
 static void intent_colour(int decision, uint8_t c[4])
 {
     switch (decision) {
@@ -487,8 +487,8 @@ static void intent_colour(int decision, uint8_t c[4])
 
 static void intent_cross(float x, float y, const uint8_t c[4])
 {
-    plat_draw_quad(NULL, x - 5.f, y - 1.f, 10.f, 2.f, 0, 0, 1, 1, c);
-    plat_draw_quad(NULL, x - 1.f, y - 5.f, 2.f, 10.f, 0, 0, 1, 1, c);
+    plat_draw_quad(NULL, x - 4.f, y - 1.f, 8.f, 2.f, 0, 0, 1, 1, c);
+    plat_draw_quad(NULL, x - 1.f, y - 4.f, 2.f, 8.f, 0, 0, 1, 1, c);
 }
 
 static void draw_intent_trails(race_game *g)
@@ -500,41 +500,76 @@ static void draw_intent_trails(race_game *g)
         return;
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
-        float ch, sh, horizon, dx, dz, scale, sx, sz, ex, ez, ux, uz;
-        int drawn = 0;
+        float ch, sh, pdx, pdz, plen, ux, uz, start, travel, lx, lz;
+        float sx, sz, ex, ez, pts[INTENT_SEGMENTS + 1][2];
+        int ok[INTENT_SEGMENTS + 1] = {0}, visible = 0, drawn = 0;
         if (!c->present)
             continue;
         ch = cosf(c->heading);
         sh = sinf(c->heading);
-        horizon = c->pred_horizon > .1f ? c->pred_horizon : 2.f;
-        dx = c->pred_x - c->x;
-        dz = c->pred_z - c->z;
-        scale = 2.f / horizon;
-        sx = c->x + sh * 1.5f;
-        sz = c->z + ch * 1.5f;
-        ex = c->x + dx * scale + ch * c->lateral_cmd;
-        ez = c->z + dz * scale - sh * c->lateral_cmd;
-        ux = ex - sx;
-        uz = ez - sz;
+        pdx = c->pred_x - c->x;
+        pdz = c->pred_z - c->z;
+        plen = sqrtf(pdx * pdx + pdz * pdz);
+        if (plen < .1f) {
+            pdx = sh;
+            pdz = ch;
+            plen = 1.f;
+        }
+        ux = pdx / plen;
+        uz = pdz / plen;
+        start = 1.5f;
+        travel = c->speed > start ? c->speed : start;
+        lx = ch * c->lateral_cmd;
+        lz = -sh * c->lateral_cmd;
+        sx = c->x + ux * start;
+        sz = c->z + uz * start;
+        ex = c->x + ux * travel + lx;
+        ez = c->z + uz * travel + lz;
+        for (int k = 0; k <= INTENT_SEGMENTS; k++) {
+            float t = (float)k / (float)INTENT_SEGMENTS;
+            float wx = sx + (ex - sx) * t, wz = sz + (ez - sz) * t, dep;
+            float px, py;
+            if (!race_view_world_to_screen(g->view, (float[3]){wx, c->y + .4f, wz}, &px, &py,
+                                           &dep))
+                continue;
+            if (px < -8.f || px > 648.f || py < -8.f || py > 456.f)
+                continue;
+            pts[k][0] = px;
+            pts[k][1] = py;
+            ok[k] = 1;
+            if (px >= 0.f && px < 640.f && py >= 0.f && py < 448.f)
+                visible = 1;
+        }
+        if (!visible)
+            continue;
         {
             uint8_t col[4];
             intent_colour(c->decision, col);
-            for (int k = 0; k < 6; k++) {
-                float t = .15f + .85f * (float)k / 5.f;
-                float wx = sx + ux * t, wz = sz + uz * t, wy = c->y + .4f, px, py, dep;
-                if (!race_view_world_to_screen(g->view, (float[3]){wx, wy, wz}, &px, &py, &dep))
+            for (int k = 0; k < INTENT_SEGMENTS; k++) {
+                float dx, dy, len, nx, ny;
+                float q[4][2];
+                if (k % 3 == 2 || !ok[k] || !ok[k + 1])
+                    continue; /* dash 2 on / 1 off */
+                dx = pts[k + 1][0] - pts[k][0];
+                dy = pts[k + 1][1] - pts[k][1];
+                len = sqrtf(dx * dx + dy * dy);
+                if (len < .01f)
                     continue;
-                if (px < -8.f || px > 648.f || py < -8.f || py > 456.f)
-                    continue;
-                if ((k & 1) == 0) {
-                    plat_draw_quad(NULL, px - 2.f, py - 2.f, 4.f, 4.f, 0, 0, 1, 1, col);
-                    drawn = 1;
-                }
+                nx = -dy / len * 1.25f;
+                ny = dx / len * 1.25f;
+                q[0][0] = pts[k][0] + nx;
+                q[0][1] = pts[k][1] + ny;
+                q[1][0] = pts[k + 1][0] + nx;
+                q[1][1] = pts[k + 1][1] + ny;
+                q[2][0] = pts[k + 1][0] - nx;
+                q[2][1] = pts[k + 1][1] - ny;
+                q[3][0] = pts[k][0] - nx;
+                q[3][1] = pts[k][1] - ny;
+                plat_draw_solid_quad(q, col);
+                drawn = 1;
             }
-            if (race_view_world_to_screen(g->view, (float[3]){ex, c->y + .4f, ez}, &ex, &ez,
-                                          &uz) &&
-                ex > -8.f && ex < 648.f && ez > -8.f && ez < 456.f) {
-                intent_cross(ex, ez, col);
+            if (ok[INTENT_SEGMENTS]) {
+                intent_cross(pts[INTENT_SEGMENTS][0], pts[INTENT_SEGMENTS][1], col);
                 drawn = 1;
             }
         }
