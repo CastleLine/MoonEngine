@@ -485,14 +485,25 @@ static void intent_colour(int decision, uint8_t c[4])
     c[3] = 255;
 }
 
-static void intent_cross(float x, float y, const uint8_t c[4])
+static void intent_band_quad(const float p0[2], const float p1[2], float w0, float w1,
+                             const uint8_t c[4])
 {
-    float h[4][2] = {{x - 4.f, y - 1.f}, {x + 4.f, y - 1.f},
-                     {x + 4.f, y + 1.f}, {x - 4.f, y + 1.f}};
-    float v[4][2] = {{x - 1.f, y - 4.f}, {x + 1.f, y - 4.f},
-                     {x + 1.f, y + 4.f}, {x - 1.f, y + 4.f}};
-    plat_draw_solid_quad(h, c);
-    plat_draw_solid_quad(v, c);
+    float dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+    float len = sqrtf(dx * dx + dy * dy), nx, ny;
+    float q[4][2];
+    if (len < .01f)
+        return;
+    nx = -dy / len;
+    ny = dx / len;
+    q[0][0] = p0[0] + nx * w0 * .5f;
+    q[0][1] = p0[1] + ny * w0 * .5f;
+    q[1][0] = p0[0] - nx * w0 * .5f;
+    q[1][1] = p0[1] - ny * w0 * .5f;
+    q[2][0] = p1[0] - nx * w1 * .5f;
+    q[2][1] = p1[1] - ny * w1 * .5f;
+    q[3][0] = p1[0] + nx * w1 * .5f;
+    q[3][1] = p1[1] + ny * w1 * .5f;
+    plat_draw_solid_quad(q, c);
 }
 
 static void draw_intent_trails(race_game *g)
@@ -570,53 +581,54 @@ static void draw_intent_trails(race_game *g)
             continue;
         intent_colour(c->decision, col);
         for (int k = 0; k < INTENT_POINTS - 1; k++) {
-            float sdx, sdy, slen, nx, ny, w0, w1;
-            float q[4][2];
+            float b0, b1;
+            uint8_t band[4], core[4];
             if (!ok[k] || !ok[k + 1])
                 continue;
-            sdx = pts[k + 1][0] - pts[k][0];
-            sdy = pts[k + 1][1] - pts[k][1];
-            slen = sqrtf(sdx * sdx + sdy * sdy);
-            if (slen < .01f)
-                continue;
-            nx = -sdy / slen;
-            ny = sdx / slen;
-            w0 = 6.f - 4.f * (float)k / (float)(INTENT_POINTS - 1);
-            w1 = 6.f - 4.f * (float)(k + 1) / (float)(INTENT_POINTS - 1);
-            q[0][0] = pts[k][0] + nx * w0 * .5f;
-            q[0][1] = pts[k][1] + ny * w0 * .5f;
-            q[1][0] = pts[k][0] - nx * w0 * .5f;
-            q[1][1] = pts[k][1] - ny * w0 * .5f;
-            q[2][0] = pts[k + 1][0] - nx * w1 * .5f;
-            q[2][1] = pts[k + 1][1] - ny * w1 * .5f;
-            q[3][0] = pts[k + 1][0] + nx * w1 * .5f;
-            q[3][1] = pts[k + 1][1] + ny * w1 * .5f;
-            plat_draw_solid_quad(q, col);
+            b0 = 16.f - 10.f * (float)k / (float)(INTENT_POINTS - 1);
+            b1 = 16.f - 10.f * (float)(k + 1) / (float)(INTENT_POINTS - 1);
+            band[0] = col[0];
+            band[1] = col[1];
+            band[2] = col[2];
+            band[3] = 110;
+            core[0] = col[0];
+            core[1] = col[1];
+            core[2] = col[2];
+            core[3] = 210;
+            intent_band_quad(pts[k], pts[k + 1], b0, b1, band);
+            intent_band_quad(pts[k], pts[k + 1], b0 * .4f, b1 * .4f, core);
             drawn = 1;
         }
-        if (ok[INTENT_POINTS - 1]) {
-            intent_cross(pts[INTENT_POINTS - 1][0], pts[INTENT_POINTS - 1][1], col);
-            drawn = 1;
+        {
+            int last = INTENT_POINTS - 1;
+            if (ok[last] && ok[last - 1]) {
+                float dx = pts[last][0] - pts[last - 1][0];
+                float dy = pts[last][1] - pts[last - 1][1];
+                float len = sqrtf(dx * dx + dy * dy);
+                uint8_t arrow[4] = {col[0], col[1], col[2], 230};
+                if (len > .01f) {
+                    float ux = dx / len, uy = dy / len;
+                    float bx = pts[last][0] - ux * 18.f;
+                    float by = pts[last][1] - uy * 18.f;
+                    float nx = -uy * 7.f, ny = ux * 7.f;
+                    float q[4][2] = {{pts[last][0], pts[last][1]},
+                                     {bx + nx, by + ny},
+                                     {bx - nx, by - ny},
+                                     {pts[last][0], pts[last][1]}};
+                    plat_draw_solid_quad(q, arrow);
+                    drawn = 1;
+                }
+            }
         }
         if (drawn) {
             trails++;
             if (c->decision >= 0 && c->decision < 6)
                 count[c->decision]++;
             if (getenv("MOON_AI_LAB_TRACE") && sec != last_ribbon_sec) {
-                int mid = (INTENT_POINTS - 1) / 2;
                 last_ribbon_sec = sec;
                 fprintf(stderr,
-                        "ai intent ribbon: n=%d col=%d,%d,%d a=(%.0f,%.0f) b=(%.0f,%.0f) "
-                        "len_m=%.1f\n",
-                        INTENT_POINTS, col[0], col[1], col[2], start_px, start_py, end_px,
-                        end_py, len);
-                if (ok[mid] && ok[mid + 1])
-                    fprintf(stderr,
-                            "ai intent seg: i=%d p0=(%.1f,%.1f) p1=(%.1f,%.1f) "
-                            "w=(%.1f,%.1f)\n",
-                            mid, pts[mid][0], pts[mid][1], pts[mid + 1][0], pts[mid + 1][1],
-                            6.f - 4.f * (float)mid / (float)(INTENT_POINTS - 1),
-                            6.f - 4.f * (float)(mid + 1) / (float)(INTENT_POINTS - 1));
+                        "ai intent band: w0=%.1f w1=%.1f core=%.1f alpha=%d len_m=%.1f\n",
+                        16.f, 16.f - 10.f / (float)(INTENT_POINTS - 1), 6.4f, 110, len);
             }
         }
     }

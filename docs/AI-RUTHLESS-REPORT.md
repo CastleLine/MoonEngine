@@ -157,12 +157,12 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-The intent ribbon is 30 points from 1.2 m ahead to the clipped end (15 m,
-8 m fallback); each segment is one `plat_draw_solid_quad` with perpendicular
-corners `p0+, p0-, p1-, p1+` and a 6 px to 2 px taper, plus a solid-quad cross
-(`src/app/race_game_hud.inc:467-620`). Proof `/tmp/intent6.png` logs middle
-segment `i=14 p0=(212.9,150.5) p1=(207.9,144.9) w=(4.0,3.9)`, colour
-40,230,80, and `/tmp/intent6.mp4` is a 6.0 s 960x540 clip.
+The intent ribbon is a 16 px to 6 px translucent band (alpha 110) with a
+40%-width core (6.4 px to 2.4 px, alpha 210) and an 18x14 px solid arrowhead
+(alpha 230), all through oriented `plat_draw_solid_quad` segments
+(`src/app/race_game_hud.inc:488-620`). Proof `/tmp/intent7.png` logs
+`ai intent band: w0=16.0 w1=15.6 core=6.4 alpha=110 len_m=8.0`; clip
+`/tmp/intent7.mp4` is 6.0 s 960x540.
 
 ## 6. Gate table
 
