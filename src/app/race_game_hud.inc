@@ -839,6 +839,7 @@ static void draw_intent_trails(race_game *g, double dt)
             const gt4_ai_car *c = &g_lab_aware.car[i];
             int id = c->id, start_idx, a, b;
             float p0_d, last_d, t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f;
+            float cmd = 0.f, clear_side = 0.f, cap = 1.2f;
             float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
             float anchor[3], arx = 1.f, arz = 0.f;
             float asx = 0.f, asy = 0.f, ansx = 0.f, ansy = 0.f;
@@ -862,19 +863,27 @@ static void draw_intent_trails(race_game *g, double dt)
             t1x = line->points[b][0] - line->points[a][0];
             t1z = line->points[b][2] - line->points[a][2];
             turn = t0x * t1z - t0z * t1x;
-            target = 0.f;
+            cmd = 0.f;
             if (c->decision == GT4_AI_OVERTAKE)
-                target = c->lateral_cmd >= 0.f ? 2.4f : -2.4f;
+                cmd = c->lateral_cmd >= 0.f ? 2.4f : -2.4f;
             else if (c->decision == GT4_AI_DEFEND)
-                target = turn > 1e-5f ? -1.8f : turn < -1e-5f ? 1.8f : 0.f;
+                cmd = turn > 1e-5f ? -1.8f : turn < -1e-5f ? 1.8f : 0.f;
             else if (c->decision == GT4_AI_FOLLOW)
-                target = .6f;
+                cmd = .6f;
+            clear_side = cmd >= 0.f ? c->clear_r : c->clear_l;
+            cap = fminf(1.2f, fmaxf(0.2f, clear_side - 1.0f));
+            if (cmd != 0.f)
+                target = (cmd > 0.f ? 1.f : -1.f) * fminf(fabsf(cmd), cap);
+            else
+                target = 0.f;
             if (!path_off_ok[id]) {
                 path_off[id] = target;
                 path_off_ok[id] = 1;
             } else {
                 path_off[id] += (target - path_off[id]) * smooth;
             }
+            if (cmd != 0.f)
+                path_off[id] = fminf(fmaxf(path_off[id], -cap), cap);
             off = path_off[id];
             intent_colour(c->decision, col);
             np = path_build(g->view, line, start_idx, off, 45.f, course_len, pts,
@@ -939,6 +948,10 @@ static void draw_intent_trails(race_game *g, double dt)
                     fprintf(stderr,
                             "ai path dist: car=%d car_d=%.1f p0_d=%.1f p_last_d=%.1f n=%d\n", id,
                             (double)c->dist, (double)p0_d, (double)last_d, np);
+                    fprintf(stderr,
+                            "ai path off: car=%d dec=%s cmd=%.1f clear=%.1f applied=%.1f\n", id,
+                            dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0],
+                            (double)cmd, (double)clear_side, (double)off);
                     fprintf(stderr,
                             "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n", id,
                             dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
