@@ -743,7 +743,7 @@ static void draw_intent_trails(race_game *g, double dt)
     static int path_dir[MOON_MAX_CARS], path_dir_hold[MOON_MAX_CARS];
     static float hist[MOON_MAX_CARS][HIST_POINTS][3];
     static int hist_head[MOON_MAX_CARS], hist_n[MOON_MAX_CARS];
-    static unsigned path_hist_frame = ~0u;
+    static unsigned path_hist_frame = ~0u, path_draw_sec = ~0u;
     static int path_last_sec[MOON_MAX_CARS];
     static const char *const dec_name[6] = {"CRUISE", "FOLLOW", "OVERTAKE",
                                             "DEFEND", "ABORT", "LET LAPPED BY"};
@@ -795,6 +795,15 @@ static void draw_intent_trails(race_game *g, double dt)
                 hist_n[id]++;
         }
     }
+    {
+        int watch = g->ai_lab_watch;
+        int ahead = -1;
+        int watched_drawn = 0, ahead_drawn = 0;
+        if (watch >= 0 && watch < g_lab_aware.n) {
+            const gt4_ai_car *wc = &g_lab_aware.car[watch];
+            if (wc->ahead_id >= 0 && wc->gap <= 25.f)
+                ahead = wc->ahead_id;
+        }
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
         int id = c->id, start_idx, a, b, dir, aok = 0, cok = 0;
@@ -804,6 +813,8 @@ static void draw_intent_trails(race_game *g, double dt)
         int np, nn;
         uint8_t col[4];
         if (!c->present || id < 0 || id >= MOON_MAX_CARS)
+            continue;
+        if (id != watch && id != ahead)
             continue;
         start_idx = path_nearest(line, c->x, c->z);
         if (hist_n[id] >= 11) {
@@ -896,34 +907,6 @@ static void draw_intent_trails(race_game *g, double dt)
             uint8_t white[4] = {255, 255, 255, 90};
             plat_draw_band((const float (*)[2])npts, nn, 4.f, 2.f, white);
         }
-        {
-            float hp[HIST_POINTS][2];
-            int hn = 0;
-            for (int k = 0; k < hist_n[id]; k++) {
-                int idx = (hist_head[id] - hist_n[id] + 1 + k + HIST_POINTS) % HIST_POINTS;
-                float px, py, dep;
-                if (race_view_world_to_screen(g->view, hist[id][idx], &px, &py, &dep)) {
-                    hp[hn][0] = px;
-                    hp[hn][1] = py;
-                    hn++;
-                }
-            }
-            if (hn >= 2) {
-                int t1 = hn / 3, t2 = 2 * hn / 3;
-                int st[3] = {0, t1, t2}, en[3] = {t1, t2, hn - 1};
-                int al[3] = {40, 100, 160};
-                for (int s = 0; s < 3; s++) {
-                    uint8_t hc[4] = {255, 255, 255, (uint8_t)al[s]};
-                    float w0, w1;
-                    if (en[s] <= st[s])
-                        continue;
-                    w0 = 8.f - 6.f * (float)st[s] / (float)(hn - 1);
-                    w1 = 8.f - 6.f * (float)en[s] / (float)(hn - 1);
-                    plat_draw_band((const float (*)[2])&hp[st[s]], en[s] - st[s] + 1, w0, w1,
-                                   hc);
-                }
-            }
-        }
         if (np >= 2) {
             uint8_t band[4] = {col[0], col[1], col[2], 150};
             if (cok) {
@@ -932,6 +915,10 @@ static void draw_intent_trails(race_game *g, double dt)
                 plat_draw_band((const float (*)[2])conn, 2, 2.f, 2.f, cc);
             }
             plat_draw_band((const float (*)[2])pts, np, 12.f, 7.f, band);
+            if (id == watch)
+                watched_drawn = 1;
+            if (id == ahead)
+                ahead_drawn = 1;
             if (getenv("MOON_AI_LAB_TRACE") && (int)sec != path_last_sec[id]) {
                 path_last_sec[id] = (int)sec;
                 fprintf(stderr, "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n",
@@ -941,6 +928,12 @@ static void draw_intent_trails(race_game *g, double dt)
                         (double)(((anchor[0] - c->x) * fx + (anchor[2] - c->z) * fz) / 1.2f),
                         (double)sqrtf((asx - csx) * (asx - csx) + (asy - csy) * (asy - csy)));
             }
+        }
+    }
+        if (getenv("MOON_AI_LAB_TRACE") && sec != path_draw_sec) {
+            path_draw_sec = sec;
+            fprintf(stderr, "ai path draw: watched=%d plus_ahead=%d\n", watched_drawn,
+                    ahead_drawn);
         }
     }
 }
