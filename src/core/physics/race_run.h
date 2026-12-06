@@ -227,6 +227,9 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode);
    instead of the caller's controller. Lab only; a normal race is untouched.
    The lab also lifts the session's lap limit so the race never finishes. */
 void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on);
+/* Lab intent: write GT4's own rival/want-to-pass fields for car id. */
+void gt4_race_run_ai_intent(gt4_race_run *r, int id, int rival_player);
+void gt4_race_run_ai_intent_clear(gt4_race_run *r, int id);
 
 /* 1 while the lab is driving car 0; a normal race always reports 0. */
 int gt4_race_run_ai_lab_drive(const gt4_race_run *r);

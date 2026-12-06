@@ -1542,6 +1542,28 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
 }
 
 
+void gt4_race_run_ai_intent(gt4_race_run *r, int id, int rival_player)
+{
+    uint32_t car, obj;
+    if (!r || id < 0 || id >= r->cars)
+        return;
+    car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)id * CAR_SIZE;
+    obj = car + CAR_FIELD_DRIVER_MODEL;
+    GT4_U8(obj + 0x51) = (uint8_t)rival_player;
+    GT4_F32(obj + 0x44) = 1.0f;
+}
+
+void gt4_race_run_ai_intent_clear(gt4_race_run *r, int id)
+{
+    uint32_t car, obj;
+    if (!r || id < 0 || id >= r->cars)
+        return;
+    car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)id * CAR_SIZE;
+    obj = car + CAR_FIELD_DRIVER_MODEL;
+    GT4_U8(obj + 0x51) = 0;
+    GT4_F32(obj + 0x44) = 0.0f;
+}
+
 void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on)
 {
     uint32_t race;

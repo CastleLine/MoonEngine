@@ -59,7 +59,7 @@ void gt4_ai_abort_pass(uint32_t car)
         return;
     obj = car + CAR_FIELD_DRIVER_MODEL;
     GT4_U32(obj + 0x44) = 0;
-    GT4_U8(obj + 0x51) = 0xff;
+    GT4_U8(obj + 0x51) = 0;
     player = (int)GT4_U8(car + CAR_PLAYER);
     if (player >= 0 && player < 16)
         lab_commit_block[player] = 120;

@@ -1052,6 +1052,33 @@ Stock check: `--ai-lab-commit-m 0` and manual `5` both produced 2 swaps, 63
 lane switches, and order `[1,2,4,3,5,0]`. Vanilla A/B: 0 differing pixels, 0
 lab lines.
 
+## D.5 Guest intent write (measured)
+
+The lab now writes GT4's own `obj+0x51 = rival_player` and `obj+0x44 = 1.0`
+for the hero when the planner decides OVERTAKE and `gap < window`, holds it
+120 frames, and clears on swap/rival change/gap > window*1.6/contact. Logs:
+`ai intent: car=%d rival=%d gap=%.1f window=%.1f state=set|clear|abort`.
+
+Hero RUTHLESS vs field mode, one-make R34, Tsukuba, 60 s:
+
+| field mode | swaps | contact | commits | intents set | lane switches |
+|---|---|---|---|---|---|
+| VANILLA | 0 | 0 | 6 | 0 | 58 |
+| EASY | 0 | 0 | 3 | 0 | 56 |
+| MEDIUM | 0 | 0 | 4 | 0 | 58 |
+| HARD | 0 | 0 | 3 | 0 | 58 |
+| RUTHLESS | 4 | 0 | 5 | 0 | 65 |
+
+Gate (a) **FAILED**: swaps > 0 only in RUTHLESS. Gates (b) and (c) pass:
+contact 0 everywhere, vanilla has 0 `ai intent:` lines, vanilla A/B is 0
+pixels / 0 lab lines.
+
+Why zero intents: at the measured commit points the car speed is ~22.2 m/s,
+so the auto windows are 12.2/10.0/7.7/5.5 m, while the observed gap stays
+19.8–23.2 m. The planner therefore never sees `gap < window`; the 4 RUTHLESS
+swaps still come from GT4's own `lane_change`, not from the intent write. No
+`ai intent:` example exists to paste.
+
 ---
 
 ## Not verified

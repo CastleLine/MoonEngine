@@ -982,6 +982,9 @@ static void lab_ai_plans(race_game *g)
     static int plan_last_section[MOON_MAX_CARS];
     static unsigned plan_expiry[MOON_MAX_CARS];
     static unsigned plan_cooldown[MOON_MAX_CARS];
+    static int intent_active[MOON_MAX_CARS], intent_rival[MOON_MAX_CARS];
+    static unsigned intent_until[MOON_MAX_CARS], intent_cooldown[MOON_MAX_CARS];
+    static float intent_window[MOON_MAX_CARS];
     static float plan_base_ceil[MOON_MAX_CARS];
     static int plan_commit_logged[MOON_MAX_CARS];
     static unsigned pace_print_sec = ~0u;
@@ -1012,6 +1015,11 @@ static void lab_ai_plans(race_game *g)
             plan_last_section[i] = -1;
             plan_expiry[i] = 0;
             plan_cooldown[i] = 0;
+            intent_active[i] = 0;
+            intent_rival[i] = -1;
+            intent_until[i] = 0;
+            intent_cooldown[i] = 0;
+            intent_window[i] = 0.f;
             plan_base_ceil[i] = 0.f;
             plan_commit_logged[i] = 0;
         }
@@ -1089,6 +1097,49 @@ static void lab_ai_plans(race_game *g)
                             id, plan_target[id], (double)c->gap, (double)c->speed, (double)w,
                             (double)k);
                 }
+                {
+                    float k = lab_mode_k(g, id), w = c->speed * k;
+                    if (w < 3.f)
+                        w = 3.f;
+                    else if (w > 18.f)
+                        w = 18.f;
+                    if (intent_active[id]) {
+                        if (g_lab_aware.contact) {
+                            fprintf(stderr,
+                                    "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=abort\n",
+                                    id, intent_rival[id], (double)c->gap,
+                                    (double)intent_window[id]);
+                            gt4_race_run_ai_intent_clear(g->run, id);
+                            gt4_ai_abort_pass(car);
+                            intent_active[id] = 0;
+                            intent_cooldown[id] = frame + 120u;
+                            plan_cooldown[id] = frame + 120u;
+                        } else if (target != intent_rival[id] || gap > intent_window[id] * 1.6f ||
+                                   frame > intent_until[id] ||
+                                   (pos > 0 && pos != plan_start_pos[id])) {
+                            fprintf(stderr,
+                                    "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=clear\n",
+                                    id, intent_rival[id], (double)c->gap,
+                                    (double)intent_window[id]);
+                            gt4_race_run_ai_intent_clear(g->run, id);
+                            intent_active[id] = 0;
+                            intent_cooldown[id] = frame + 30u;
+                        }
+                    } else if (g->ai_difficulty != 0 && id < gt4_race_run_cars(g->run) &&
+                               frame >= intent_cooldown[id] && c->decision == GT4_AI_OVERTAKE &&
+                               target >= 0 && target < g_lab_aware.n && gap < w) {
+                        uint32_t tc = g_lab_aware.car[target].car;
+                        int rival_player = tc ? (int)GT4_U8(tc + CAR_PLAYER) : 0;
+                        gt4_race_run_ai_intent(g->run, id, rival_player);
+                        intent_active[id] = 1;
+                        intent_rival[id] = target;
+                        intent_until[id] = frame + 120u;
+                        intent_window[id] = w;
+                        fprintf(stderr,
+                                "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=set\n", id,
+                                rival_player, (double)gap, (double)w);
+                    }
+                }
                 if (g_lab_aware.contact && plan_commit_logged[id]) {
                     abort = 1;
                     pass_abort = 1;
@@ -1110,6 +1161,15 @@ static void lab_ai_plans(race_game *g)
                     uint32_t tc = plan_target[id] >= 0 && plan_target[id] < g_lab_aware.n
                                       ? g_lab_aware.car[plan_target[id]].car
                                       : 0;
+                    if (intent_active[id]) {
+                        fprintf(stderr,
+                                "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=%s\n", id,
+                                intent_rival[id], (double)c->gap, (double)intent_window[id],
+                                why ? "abort" : "clear");
+                        gt4_race_run_ai_intent_clear(g->run, id);
+                        intent_active[id] = 0;
+                        intent_cooldown[id] = frame + 30u;
+                    }
                     float cur = lab_profile_ceil(tc);
                     if (why)
                         fprintf(stderr, "ai plan abort: car=%d reason=%s\n", id, why);
