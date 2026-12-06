@@ -21,6 +21,7 @@ typedef struct {
 
 typedef struct {
     int px, bake, ascent, descent, height;
+    float inv;
     int aw, ah;
     hf_glyph glyph[HF_GLYPHS];
     plat_texture *tex;
@@ -28,12 +29,17 @@ typedef struct {
     int made;
 } hf_font;
 
-#define HF_SS 1.5f
-static hf_font fonts[HUD_FONT_SIZES] = {{.px = 14, .bake = 21}, {.px = 11, .bake = 16}};
+static hf_font fonts[HUD_FONT_SIZES] = {{.px = 14, .bake = 21},
+                                        {.px = 11, .bake = 16},
+                                        {.px = 9, .bake = 14}};
 
 static int hf_index(int size)
 {
-    return size == HUD_FONT_11 ? HUD_FONT_11 : HUD_FONT_14;
+    if (size == HUD_FONT_11)
+        return HUD_FONT_11;
+    if (size == HUD_FONT_9)
+        return HUD_FONT_9;
+    return HUD_FONT_14;
 }
 
 static int hf_build(hf_font *f)
@@ -52,11 +58,12 @@ static int hf_build(hf_font *f)
     }
     {
         float scale = stbtt_ScaleForPixelHeight(&info, (float)f->bake);
+        f->inv = (float)f->px / (float)f->bake;
         int a = 0, d = 0, gap = 0;
         stbtt_GetFontVMetrics(&info, &a, &d, &gap);
         f->ascent = (int)(a * scale);
         f->descent = (int)(-d * scale);
-        f->height = (int)((f->ascent + f->descent) / HF_SS + .5f);
+        f->height = (int)((f->ascent + f->descent) * f->inv + .5f);
         for (int i = 0; i < HF_GLYPHS; i++) {
             int w = 0, h = 0, xo = 0, yo = 0;
             unsigned char *bm = stbtt_GetCodepointBitmap(&info, scale, scale, HF_FIRST + i, &w,
@@ -148,7 +155,7 @@ int hud_font_width(int size, const char *text, int tracking)
         return 0;
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
         int idx = (*p < HF_FIRST || *p > HF_LAST) ? ('?' - HF_FIRST) : (*p - HF_FIRST);
-        total += (float)f->glyph[idx].adv / HF_SS;
+        total += (float)f->glyph[idx].adv * f->inv;
         if (p[1])
             total += (float)tracking;
     }
@@ -172,10 +179,11 @@ void hud_font_draw(int size, int x, int y, const char *text, int tracking,
             float u1 = (float)(g->x + g->w) / (float)f->aw;
             float v0 = (float)g->y / (float)f->ah;
             float v1 = (float)(g->y + g->h) / (float)f->ah;
-            plat_draw_quad(f->tex, cx + (float)g->xoff / HF_SS,
-                           (float)y + (float)(f->ascent + g->yoff) / HF_SS,
-                           (float)g->w / HF_SS, (float)g->h / HF_SS, u0, v0, u1, v1, rgba);
+            plat_draw_quad(f->tex, cx + (float)g->xoff * f->inv,
+                           (float)y + (float)(f->ascent + g->yoff) * f->inv,
+                           (float)g->w * f->inv, (float)g->h * f->inv, u0, v0, u1, v1,
+                           rgba);
         }
-        cx += (float)g->adv / HF_SS + (float)tracking;
+        cx += (float)g->adv * f->inv + (float)tracking;
     }
 }

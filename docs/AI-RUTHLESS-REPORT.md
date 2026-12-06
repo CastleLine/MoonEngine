@@ -170,14 +170,14 @@ pixels.
 
 ### Log restyle
 
-The two lab panels are chamfered telemetry/decision cards in HUD space,
-drawn with Barlow Condensed baked at 1.5x (21 px and 16 px, 109440 and 69120
-bytes) and scaled to 14/11 logical px via `hud_font_draw`
-(`src/app/hud_font.c`, `src/app/race_game_hud.inc:379-628`). Measured widest
-rows: telemetry 91 px, decision 167 px against 280; the watched car's band
-stays exactly on the racing line (lateral offset 0) and the decision is shown
-only by colour: `ai path colour` logged CRUISE and OVERTAKE in the proof
-(`/tmp/path15.png`, `/tmp/path15.mp4`, 6.0 s 960x540); vanilla A/B 0 pixels.
+The two lab panels are compact right-edge cards: TELEMETRY x=424 y=52
+w=208 h=74, DECISION TRACE x=424 y=132 w=208 h=88 (x maps to 636 px in the
+960 px frame). Fonts: header 11, labels 9, values 11, units 9; 12 px
+telemetry pitch, 4 newest-first decision rows. Measured widest rows:
+telemetry 76 px, decision 140 px against the 192 px budget
+(`src/app/hud_font.c`, `src/app/race_game_hud.inc:379-628`).
+`/tmp/logs3.png`, `/tmp/logs3.mp4` (6.0 s 960x540), vanilla A/B 0 pixels;
+the path stays on the racing line with decision colour only.
 
 ## 6. Gate table
 
