@@ -636,8 +636,10 @@ static void intent_colour(int decision, uint8_t c[4])
         c[0] = 70; c[1] = 145; c[2] = 255; break; /* blue */
     case GT4_AI_FOLLOW:
         c[0] = 245; c[1] = 220; c[2] = 55; break; /* yellow */
+    case GT4_AI_LET_LAPPED_BY:
+        c[0] = 150; c[1] = 150; c[2] = 150; break; /* grey */
     default:
-        c[0] = 245; c[1] = 245; c[2] = 245; break; /* cruise / let */
+        c[0] = 245; c[1] = 245; c[2] = 245; break; /* cruise */
     }
     c[3] = 255;
 }
@@ -884,7 +886,11 @@ static void draw_intent_trails(race_game *g, double dt)
             }
             if (cmd != 0.f)
                 path_off[id] = fminf(fmaxf(path_off[id], -cap), cap);
-            off = path_off[id];
+            (void)target;
+            (void)cap;
+            (void)clear_side;
+            (void)cmd;
+            off = 0.f; /* colour carries the decision; the line stays on the road */
             intent_colour(c->decision, col);
             np = path_build(g->view, line, start_idx, off, 45.f, course_len, pts,
                             PATH_POINTS - 1, &len, &curve);
@@ -948,10 +954,9 @@ static void draw_intent_trails(race_game *g, double dt)
                     fprintf(stderr,
                             "ai path dist: car=%d car_d=%.1f p0_d=%.1f p_last_d=%.1f n=%d\n", id,
                             (double)c->dist, (double)p0_d, (double)last_d, np);
-                    fprintf(stderr,
-                            "ai path off: car=%d dec=%s cmd=%.1f clear=%.1f applied=%.1f\n", id,
+                    fprintf(stderr, "ai path colour: car=%d dec=%s len=%.1f\n", id,
                             dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0],
-                            (double)cmd, (double)clear_side, (double)off);
+                            (double)len);
                     fprintf(stderr,
                             "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n", id,
                             dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
