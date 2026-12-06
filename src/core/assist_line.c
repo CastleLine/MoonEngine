@@ -227,10 +227,12 @@ int gt4_assist_line_build(const gt4_course *course, const gt4_ai_line_point *poi
                 LINE_BLUE_R, LINE_BLUE_G, LINE_BLUE_B, LINE_RED_R, LINE_RED_G, LINE_RED_B);
     }
     float(*p)[3] = calloc((size_t)count, sizeof *p);
+    float *distance = calloc((size_t)count, sizeof *distance);
     float *target = calloc((size_t)count, sizeof *target);
     unsigned char *red = calloc((size_t)count, 1), *blue = calloc((size_t)count, 1);
-    if (!p || !target || !red || !blue) {
+    if (!p || !distance || !target || !red || !blue) {
         free(p);
+        free(distance);
         free(target);
         free(red);
         free(blue);
@@ -250,6 +252,7 @@ int gt4_assist_line_build(const gt4_course *course, const gt4_ai_line_point *poi
         p[i][0] = points[i].x;
         p[i][1] = y + LINE_LIFT;
         p[i][2] = points[i].z;
+        distance[i] = points[i].distance;
     }
 
     /* Does the exported lap already meet at its ends? Then close it. */
@@ -286,6 +289,7 @@ int gt4_assist_line_build(const gt4_course *course, const gt4_ai_line_point *poi
     gt4_model *m = calloc(1, sizeof *m);
     if (!m) {
         free(p);
+        free(distance);
         free(target);
         free(red);
         free(blue);
@@ -296,6 +300,7 @@ int gt4_assist_line_build(const gt4_course *course, const gt4_ai_line_point *poi
     if (!m->triangles) {
         free(m);
         free(p);
+        free(distance);
         free(target);
         free(red);
         free(blue);
@@ -369,6 +374,7 @@ int gt4_assist_line_build(const gt4_course *course, const gt4_ai_line_point *poi
     out->count = count;
     out->triangles = m->count;
     out->points = p;
+    out->distance = distance;
     out->target = target;
     out->vertex_speed = vertex_speed;
     out->red = red;
@@ -392,6 +398,7 @@ void gt4_assist_line_free(gt4_assist_line *line)
         return;
     gt4_model_free(line->model);
     free(line->points);
+    free(line->distance);
     free(line->target);
     free(line->vertex_speed);
     free(line->red);

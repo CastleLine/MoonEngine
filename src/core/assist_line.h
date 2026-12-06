@@ -22,6 +22,7 @@ typedef struct {
     int count;              /* points in the line */
     int triangles;          /* model->count, kept for reports */
     float (*points)[3];     /* smoothed world positions, road + 0.03 m */
+    float *distance;        /* each sample's along-course distance, m */
     float *target;          /* the line's own target speed at each sample, m/s */
     float *vertex_speed;    /* target speed copied per ribbon vertex, m/s */
     unsigned char *red;     /* 1 where the line brakes into a corner */

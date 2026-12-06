@@ -175,9 +175,11 @@ drawn with Barlow Condensed baked at 1.5x (21 px and 16 px, 109440 and 69120
 bytes) and scaled to 14/11 logical px via `hud_font_draw`
 (`src/app/hud_font.c`, `src/app/race_game_hud.inc:379-628`). Measured widest
 rows: telemetry 91 px, decision 167 px against 280; only the watched car
-draws one band (45 m) and one thin line (30 m), always logging `ai path draw:
-watched=1 plus_ahead=0`. `/tmp/path11.png`, `/tmp/path11.mp4` (6.0 s 960x540),
-vanilla A/B 0 pixels.
+draws one band (45 m) and one thin line (30 m). The anchor is the assist-line
+distance car.dist+1.2, walked in ascending distance
+(`gt4_assist_line.distance`, added in `src/core/assist_line.c`), and logs
+`ai path dist: car=0 car_d=... p0_d=car_d+1.2 p_last_d=car_d+46 n=46`.
+`/tmp/path12.png`, `/tmp/path12.mp4` (6.0 s 960x540), vanilla A/B 0 pixels.
 
 ## 6. Gate table
 

@@ -660,32 +660,93 @@ static int path_nearest(const gt4_assist_line *line, float x, float z)
 /* Walk the real assist line from `start` for max_m metres. `off` shifts every
    sample sideways in the line's tangent frame. Returns projected screen
    points, the driven length and the summed heading change. */
-static int path_build(const race_view *view, const gt4_assist_line *line, int start, int dir,
-                      float off, float max_m, float (*pts)[2], int cap, float *len_out,
+static float path_seg_dist(const gt4_assist_line *line, int i, int j, float course_len)
+{
+    float a = line->distance[i], b = line->distance[j];
+    if (j == 0 && b < a && course_len > 1.f)
+        return (course_len - a) + b;
+    return b >= a ? b - a : 0.f;
+}
+
+/* The anchor at an exact along-course distance, interpolated between the
+   two surrounding samples. start_idx is the next sample to walk from. */
+static int path_anchor_distance(const gt4_assist_line *line, float target, float course_len,
+                                int *start_idx, float out[3], float *rx, float *rz)
+{
+    int count = line->count;
+    if (!line || count < 2)
+        return 0;
+    for (int i = 0; i < count - 1; i++) {
+        float d0 = line->distance[i], d1 = line->distance[i + 1];
+        if (target >= d0 && target <= d1 && d1 - d0 > .0001f) {
+            float t = (target - d0) / (d1 - d0);
+            int j = i + 1;
+            out[0] = line->points[i][0] + (line->points[j][0] - line->points[i][0]) * t;
+            out[1] = line->points[i][1] + (line->points[j][1] - line->points[i][1]) * t;
+            out[2] = line->points[i][2] + (line->points[j][2] - line->points[i][2]) * t;
+            {
+                float tx = line->points[j][0] - line->points[i][0];
+                float tz = line->points[j][2] - line->points[i][2];
+                float tl = sqrtf(tx * tx + tz * tz);
+                if (tl > .0001f) {
+                    tx /= tl;
+                    tz /= tl;
+                } else {
+                    tx = 1.f;
+                    tz = 0.f;
+                }
+                *rx = tz;
+                *rz = -tx;
+            }
+            *start_idx = j;
+            return 1;
+        }
+    }
+    {
+        int i = count - 1, j = 0;
+        float d0 = line->distance[i], d1 = line->distance[j] + course_len;
+        float tt = target < d0 ? target + course_len : target;
+        if (d1 > d0 && tt >= d0 && tt <= d1) {
+            float t = (tt - d0) / (d1 - d0);
+            out[0] = line->points[i][0] + (line->points[j][0] - line->points[i][0]) * t;
+            out[1] = line->points[i][1] + (line->points[j][1] - line->points[i][1]) * t;
+            out[2] = line->points[i][2] + (line->points[j][2] - line->points[i][2]) * t;
+            {
+                float tx = line->points[j][0] - line->points[i][0];
+                float tz = line->points[j][2] - line->points[i][2];
+                float tl = sqrtf(tx * tx + tz * tz);
+                if (tl > .0001f) {
+                    tx /= tl;
+                    tz /= tl;
+                } else {
+                    tx = 1.f;
+                    tz = 0.f;
+                }
+                *rx = tz;
+                *rz = -tx;
+            }
+            *start_idx = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Walk the real assist line in ascending distance for max_m metres, emitting
+   every sample. `off` shifts each sample sideways in the line's tangent
+   frame. Returns projected screen points, length and heading change. */
+static int path_build(const race_view *view, const gt4_assist_line *line, int start, float off,
+                      float max_m, float course_len, float (*pts)[2], int cap, float *len_out,
                       float *curve_out)
 {
-    int count = line->count, i = start, steps = 0, n = 0;
+    int count = line->count, i = start, n = 0;
     float acc = 0.f, curve = 0.f, prev_h = 0.f, length = 0.f;
     float lwx = 0.f, lwz = 0.f;
     int have_prev = 0;
     if (!line || count < 2 || cap < 2)
         return 0;
-    while (steps < count && acc < max_m) {
-        int j = (i + dir + count) % count;
-        float dx = line->points[j][0] - line->points[i][0];
-        float dz = line->points[j][2] - line->points[i][2];
-        float d = sqrtf(dx * dx + dz * dz);
-        if (d > .0001f)
-            acc += d;
-        i = j;
-        steps++;
-    }
-    int stride = steps > cap ? (steps + cap - 1) / cap : 1;
-    i = start;
-    acc = 0.f;
-    steps = 0;
-    while (n < cap && steps < count && acc < max_m) {
-        int j = (i + dir + count) % count;
+    while (n < cap && acc < max_m) {
+        int j = (i + 1) % count;
         float dx = line->points[j][0] - line->points[i][0];
         float dz = line->points[j][2] - line->points[i][2];
         float dl = sqrtf(dx * dx + dz * dz);
@@ -714,18 +775,8 @@ static int path_build(const race_view *view, const gt4_assist_line *line, int st
                 n++;
             }
         }
-        for (int k = 0; k < stride && steps < count && acc < max_m; k++) {
-            j = (i + dir + count) % count;
-            dx = line->points[j][0] - line->points[i][0];
-            dz = line->points[j][2] - line->points[i][2];
-            dl = sqrtf(dx * dx + dz * dz);
-            if (dl > .0001f)
-                acc += dl;
-            i = j;
-            steps++;
-        }
-        if (stride < 1)
-            break;
+        acc += path_seg_dist(line, i, j, course_len);
+        i = j;
     }
     if (len_out)
         *len_out = length;
@@ -736,19 +787,16 @@ static int path_build(const race_view *view, const gt4_assist_line *line, int st
 
 static void draw_intent_trails(race_game *g, double dt)
 {
-    enum { PATH_POINTS = 40, NORMAL_POINTS = 28, HIST_POINTS = 40 };
+    enum { PATH_POINTS = 96, NORMAL_POINTS = 64 };
     static const gt4_race_run *path_run;
     static float path_off[MOON_MAX_CARS];
     static int path_off_ok[MOON_MAX_CARS];
-    static int path_dir[MOON_MAX_CARS], path_dir_hold[MOON_MAX_CARS];
-    static float hist[MOON_MAX_CARS][HIST_POINTS][3];
-    static int hist_head[MOON_MAX_CARS], hist_n[MOON_MAX_CARS];
-    static unsigned path_hist_frame = ~0u, path_draw_sec = ~0u;
+    static unsigned path_draw_sec = ~0u;
     static int path_last_sec[MOON_MAX_CARS];
     static const char *const dec_name[6] = {"CRUISE", "FOLLOW", "OVERTAKE",
                                             "DEFEND", "ABORT", "LET LAPPED BY"};
     const gt4_assist_line *line;
-    unsigned sec, frame;
+    unsigned sec;
     float smooth = dt > 0.0 ? (float)fmin(1.0, dt / 0.25) : 1.f / 15.f;
     if (!g || !g->run || !g->view || g->ai_lab_view != AI_LAB_TOP_VIEW)
         return;
@@ -767,164 +815,121 @@ static void draw_intent_trails(race_game *g, double dt)
     if (!line || line->count < 2)
         return;
     sec = gt4_race_run_frames(g->run) / 60u;
-    frame = gt4_race_run_frames(g->run);
     if (path_run != g->run) {
         path_run = g->run;
         for (int i = 0; i < MOON_MAX_CARS; i++) {
             path_off_ok[i] = 0;
             path_off[i] = 0.f;
-            path_dir[i] = 1;
-            path_dir_hold[i] = 0;
-            hist_head[i] = hist_n[i] = 0;
             path_last_sec[i] = -1;
         }
-        path_hist_frame = ~0u;
-    }
-    if (frame != path_hist_frame) {
-        path_hist_frame = frame;
-        for (int i = 0; i < g_lab_aware.n; i++) {
-            const gt4_ai_car *c = &g_lab_aware.car[i];
-            int id = c->id;
-            if (!c->present || id < 0 || id >= MOON_MAX_CARS)
-                continue;
-            hist_head[id] = (hist_head[id] + 1) % HIST_POINTS;
-            hist[id][hist_head[id]][0] = c->x;
-            hist[id][hist_head[id]][1] = c->y + .4f;
-            hist[id][hist_head[id]][2] = c->z;
-            if (hist_n[id] < HIST_POINTS)
-                hist_n[id]++;
-        }
+        path_draw_sec = ~0u;
     }
     {
         int watch = g->ai_lab_watch;
         int watched_drawn = 0;
-    for (int i = 0; i < g_lab_aware.n; i++) {
-        const gt4_ai_car *c = &g_lab_aware.car[i];
-        int id = c->id, start_idx, a, b, dir, aok = 0, cok = 0;
-        float t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f, fx, fz;
-        float anchor[3], asx = 0.f, asy = 0.f, csx = 0.f, csy = 0.f;
-        float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
-        int np, nn;
-        uint8_t col[4];
-        if (!c->present || id < 0 || id >= MOON_MAX_CARS)
-            continue;
-        if (id != watch)
-            continue;
-        start_idx = path_nearest(line, c->x, c->z);
-        if (hist_n[id] >= 11) {
-            int old = (hist_head[id] - 10 + HIST_POINTS) % HIST_POINTS;
-            float dx = c->x - hist[id][old][0], dz = c->z - hist[id][old][2];
-            float dl = sqrtf(dx * dx + dz * dz);
-            if (dl >= .5f) {
-                fx = dx / dl;
-                fz = dz / dl;
+        float course_len = gt4_race_run_course_length(g->run);
+        if (!(course_len > 1.f))
+            course_len = line->distance[line->count - 1];
+        for (int i = 0; i < g_lab_aware.n; i++) {
+            const gt4_ai_car *c = &g_lab_aware.car[i];
+            int id = c->id, start_idx, a, b;
+            float p0_d, last_d, t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f;
+            float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
+            float anchor[3], arx = 1.f, arz = 0.f;
+            float asx = 0.f, asy = 0.f, ansx = 0.f, ansy = 0.f;
+            int np, nn, aok = 0, ansok = 0;
+            uint8_t col[4];
+            if (!c->present || id < 0 || id >= MOON_MAX_CARS || id != watch)
+                continue;
+            {
+                float target_d = c->dist + 1.2f;
+                while (target_d >= course_len)
+                    target_d -= course_len;
+                if (!path_anchor_distance(line, target_d, course_len, &start_idx, anchor, &arx, &arz))
+                    continue;
+                p0_d = target_d;
+            }
+            a = (start_idx + 2) % line->count;
+            b = (start_idx + 12) % line->count;
+            t0x = line->points[a][0] - line->points[start_idx][0];
+            t0z = line->points[a][2] - line->points[start_idx][2];
+            t1x = line->points[b][0] - line->points[a][0];
+            t1z = line->points[b][2] - line->points[a][2];
+            turn = t0x * t1z - t0z * t1x;
+            target = 0.f;
+            if (c->decision == GT4_AI_OVERTAKE)
+                target = c->lateral_cmd >= 0.f ? 2.4f : -2.4f;
+            else if (c->decision == GT4_AI_DEFEND)
+                target = turn > 1e-5f ? -1.8f : turn < -1e-5f ? 1.8f : 0.f;
+            else if (c->decision == GT4_AI_FOLLOW)
+                target = .6f;
+            if (!path_off_ok[id]) {
+                path_off[id] = target;
+                path_off_ok[id] = 1;
             } else {
-                int j = (start_idx + 1) % line->count;
-                float ax = line->points[j][0] - line->points[start_idx][0];
-                float az = line->points[j][2] - line->points[start_idx][2];
-                float al = sqrtf(ax * ax + az * az);
-                fx = al > .0001f ? ax / al : 1.f;
-                fz = al > .0001f ? az / al : 0.f;
+                path_off[id] += (target - path_off[id]) * smooth;
             }
-        } else {
-            int j = (start_idx + 1) % line->count;
-            float ax = line->points[j][0] - line->points[start_idx][0];
-            float az = line->points[j][2] - line->points[start_idx][2];
-            float al = sqrtf(ax * ax + az * az);
-            fx = al > .0001f ? ax / al : 1.f;
-            fz = al > .0001f ? az / al : 0.f;
-        }
-        if (path_dir_hold[id] > 0) {
-            path_dir_hold[id]--;
-            dir = path_dir[id];
-        } else {
-            int jp = (start_idx + 1) % line->count;
-            int jm = (start_idx - 1 + line->count) % line->count;
-            float apx = line->points[jp][0] - line->points[start_idx][0];
-            float apz = line->points[jp][2] - line->points[start_idx][2];
-            float amx = line->points[jm][0] - line->points[start_idx][0];
-            float amz = line->points[jm][2] - line->points[start_idx][2];
-            dir = (apx * fx + apz * fz) >= (amx * fx + amz * fz) ? 1 : -1;
-            path_dir[id] = dir;
-            path_dir_hold[id] = 30;
-        }
-        a = (start_idx + dir * 2 + line->count) % line->count;
-        b = (start_idx + dir * 12 + line->count) % line->count;
-        t0x = line->points[a][0] - line->points[start_idx][0];
-        t0z = line->points[a][2] - line->points[start_idx][2];
-        t1x = line->points[b][0] - line->points[a][0];
-        t1z = line->points[b][2] - line->points[a][2];
-        turn = t0x * t1z - t0z * t1x;
-        target = 0.f;
-        if (c->decision == GT4_AI_OVERTAKE)
-            target = c->lateral_cmd >= 0.f ? 2.4f : -2.4f;
-        else if (c->decision == GT4_AI_DEFEND)
-            target = turn > 1e-5f ? -1.8f : turn < -1e-5f ? 1.8f : 0.f;
-        else if (c->decision == GT4_AI_FOLLOW)
-            target = .6f;
-        if (!path_off_ok[id]) {
-            path_off[id] = target;
-            path_off_ok[id] = 1;
-        } else {
-            path_off[id] += (target - path_off[id]) * smooth;
-        }
-        off = path_off[id];
-        intent_colour(c->decision, col);
-        anchor[0] = c->x + fx * 1.2f;
-        anchor[1] = c->y;
-        anchor[2] = c->z + fz * 1.2f;
-        {
-            float bdep, cdep;
-            aok = race_view_world_to_screen(g->view,
-                                            (float[3]){anchor[0], anchor[1] + .4f, anchor[2]},
-                                            &asx, &asy, &bdep);
-            cok = race_view_world_to_screen(g->view, (float[3]){c->x, c->y + .4f, c->z}, &csx,
-                                            &csy, &cdep);
-        }
-        np = path_build(g->view, line, start_idx, dir, off, 45.f, pts, PATH_POINTS - 1, &len,
-                        &curve);
-        nn = path_build(g->view, line, start_idx, dir, 0.f, 30.f, npts, NORMAL_POINTS - 1, NULL,
-                        NULL);
-        if (aok) {
-            if (np > 0)
-                memmove(&pts[1], &pts[0], (size_t)np * sizeof pts[0]);
-            pts[0][0] = asx;
-            pts[0][1] = asy;
-            np++;
-            if (nn > 0)
-                memmove(&npts[1], &npts[0], (size_t)nn * sizeof npts[0]);
-            npts[0][0] = asx;
-            npts[0][1] = asy;
-            nn++;
-        }
-        if (nn >= 2) {
-            uint8_t white[4] = {255, 255, 255, 90};
-            plat_draw_band((const float (*)[2])npts, nn, 4.f, 2.f, white);
-        }
-        if (np >= 2) {
-            uint8_t band[4] = {col[0], col[1], col[2], 150};
-            if (cok) {
-                float conn[2][2] = {{csx, csy}, {pts[0][0], pts[0][1]}};
-                uint8_t cc[4] = {col[0], col[1], col[2], 150};
-                plat_draw_band((const float (*)[2])conn, 2, 2.f, 2.f, cc);
+            off = path_off[id];
+            intent_colour(c->decision, col);
+            np = path_build(g->view, line, start_idx, off, 45.f, course_len, pts,
+                            PATH_POINTS - 1, &len, &curve);
+            nn = path_build(g->view, line, start_idx, 0.f, 30.f, course_len, npts,
+                            NORMAL_POINTS - 1, NULL, NULL);
+            {
+                float ax = anchor[0] + arx * off;
+                float az = anchor[2] + arz * off;
+                float dep;
+                aok = race_view_world_to_screen(g->view, (float[3]){ax, anchor[1] + .4f, az},
+                                                &asx, &asy, &dep);
+                ansok = race_view_world_to_screen(
+                    g->view, (float[3]){anchor[0], anchor[1] + .4f, anchor[2]}, &ansx, &ansy, &dep);
             }
-            plat_draw_band((const float (*)[2])pts, np, 12.f, 7.f, band);
-            if (id == watch)
-                watched_drawn = 1;
-            if (getenv("MOON_AI_LAB_TRACE") && (int)sec != path_last_sec[id]) {
-                path_last_sec[id] = (int)sec;
-                fprintf(stderr, "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n",
-                        id, dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
-                        np, len, curve);
-                fprintf(stderr, "ai path fwd: car=%d dot=%.2f d_screen=%.1f px\n", id,
-                        (double)(((anchor[0] - c->x) * fx + (anchor[2] - c->z) * fz) / 1.2f),
-                        (double)sqrtf((asx - csx) * (asx - csx) + (asy - csy) * (asy - csy)));
+            if (aok) {
+                if (np > 0)
+                    memmove(&pts[1], &pts[0], (size_t)np * sizeof pts[0]);
+                pts[0][0] = asx;
+                pts[0][1] = asy;
+                np++;
+            }
+            if (ansok) {
+                if (nn > 0)
+                    memmove(&npts[1], &npts[0], (size_t)nn * sizeof npts[0]);
+                npts[0][0] = ansx;
+                npts[0][1] = ansy;
+                nn++;
+            }
+            last_d = p0_d + len;
+            if (nn >= 2) {
+                uint8_t white[4] = {255, 255, 255, 90};
+                plat_draw_band((const float (*)[2])npts, nn, 4.f, 2.f, white);
+            }
+            if (np >= 2) {
+                uint8_t band[4] = {col[0], col[1], col[2], 150};
+                float csx, csy, cdep;
+                if (race_view_world_to_screen(g->view, (float[3]){c->x, c->y + .4f, c->z}, &csx,
+                                              &csy, &cdep)) {
+                    float conn[2][2] = {{csx, csy}, {pts[0][0], pts[0][1]}};
+                    uint8_t cc[4] = {col[0], col[1], col[2], 150};
+                    plat_draw_band((const float (*)[2])conn, 2, 2.f, 2.f, cc);
+                }
+                plat_draw_band((const float (*)[2])pts, np, 12.f, 7.f, band);
+                if (id == watch)
+                    watched_drawn = 1;
+                if (getenv("MOON_AI_LAB_TRACE") && (int)sec != path_last_sec[id]) {
+                    path_last_sec[id] = (int)sec;
+                    fprintf(stderr,
+                            "ai path dist: car=%d car_d=%.1f p0_d=%.1f p_last_d=%.1f n=%d\n", id,
+                            (double)c->dist, (double)p0_d, (double)last_d, np);
+                    fprintf(stderr,
+                            "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n", id,
+                            dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
+                            np, len, curve);
+                }
             }
         }
-    }
-        if (getenv("MOON_AI_LAB_TRACE") && sec != path_draw_sec) {
+        if (getenv("MOON_AI_LAB_TRACE") && sec != path_draw_sec && watched_drawn) {
             path_draw_sec = sec;
-            fprintf(stderr, "ai path draw: watched=%d plus_ahead=0\n", watched_drawn);
+            fprintf(stderr, "ai path draw: watched=1 plus_ahead=0\n");
         }
     }
 }
