@@ -628,6 +628,7 @@ static int extract_targz(const unsigned char *tgz, size_t n, const char *base)
     return ok && count;
 }
 #endif
+#ifndef _WIN32
 static void *info_download_worker(void *user)
 {
     struct ui *u = user;
@@ -715,8 +716,11 @@ static void *info_download_worker(void *user)
     return NULL;
 }
 /* SDL threads, so the same workers run on Windows (mingw has no pthread) and Linux */
+#endif
 static int moon_update_check_thread(void *p) { info_check_worker(p); return 0; }
+#ifndef _WIN32
 static int moon_update_download_thread(void *p) { info_download_worker(p); return 0; }
+#endif
 
 static void draw_page(struct ui *u)
 {
@@ -1055,6 +1059,7 @@ static void key(struct ui *u,SDL_Keycode k)
     }
     if((k==SDLK_RETURN || k==SDLK_KP_ENTER) && u->open==PAGE_INFO) {
         if (u->info_ready) return;
+#ifndef _WIN32
         if (u->info_version[0] && !u->info_downloading) {
             u->info_downloading = 1;
             snprintf(u->info_status,sizeof u->info_status,"Downloading...");
@@ -1063,7 +1068,9 @@ static void key(struct ui *u,SDL_Keycode k)
                 u->info_downloading=0;
                 snprintf(u->info_status,sizeof u->info_status,"Download failed: thread");
             } else SDL_DetachThread(th);
-        } else if (!u->info_checking) {
+        } else
+#endif
+        if (!u->info_checking) {
             u->info_checking = 1;
             snprintf(u->info_status,sizeof u->info_status,"Checking...");
             SDL_Thread *th = SDL_CreateThread(moon_update_check_thread, "moon-update-check", u);

@@ -1,7 +1,15 @@
 /* P: local file operations added to the disc's actual slide/MusicRoot Jukebox. */
 #include "pcm_music.h"
 #include <stdarg.h>
-#include <unistd.h>
+
+static int mlj_file_exists(const char *path)
+{
+    FILE *f = path && *path ? fopen(path, "rb") : NULL;
+    if (!f)
+        return 0;
+    fclose(f);
+    return 1;
+}
 
 /* Diagnostics survive a GUI launch: same append/flush/cap pattern as presence.log. */
 static void mlj_log(const char *fmt, ...)
@@ -708,7 +716,7 @@ static const ml_track *mlj_footer_track(menu *m, ui_widget *root)
         int tmatch = !strcmp(display, title) ||
                      (tl >= 12 && !strncmp(display, title, tl));
         int gmatch = !strcmp(grp, group) || (gl >= 6 && !strncmp(grp, group, gl));
-        if (tmatch && gmatch && access(cat->tracks[i].path, F_OK) == 0)
+        if (tmatch && gmatch && mlj_file_exists(cat->tracks[i].path))
             return &cat->tracks[i];
     }
     return NULL;
@@ -726,7 +734,7 @@ static const ml_track *mlj_selected(menu *m)
     int idx = mlj_track_row(m, &row);
     if (idx < 0 || idx >= cat->count) return NULL;
     if (strncmp(cat->tracks[idx].path, "gt4:", 4) &&
-        access(cat->tracks[idx].path, F_OK) != 0)
+        !mlj_file_exists(cat->tracks[idx].path))
         return NULL;
     return &cat->tracks[idx];
 }
@@ -1234,7 +1242,7 @@ static void mlj_prune(ml_jukebox *j)
         const ml_playlist *cat = music_library_list(j->library, j->catalog);
         for (int i = 0; cat && i < cat->count; i++) {
             const char *path = cat->tracks[i].path;
-            if (strncmp(path, "gt4:", 4) && access(path, F_OK) != 0) {
+            if (strncmp(path, "gt4:", 4) && !mlj_file_exists(path)) {
                 music_library_remove(j->library, j->catalog, i);
                 again = 1;
                 break;

@@ -224,3 +224,28 @@ MOON_RACE_FRAME_SHOT=/tmp/g34_update2_normal.png MOON_RACE_FRAME_AT=600 \
   --window 1280x720 --bench-frames 620
 # differing_pixels 0 max 0; 0 lab lines
 ```
+
+## Windows build (MSVC / VS2019 BuildTools)
+
+The shared tree no longer includes `<unistd.h>` from Windows-reachable files.
+`music_library_ui.inc` uses `fopen` for its existence checks; `music_library.c`
+dropped an unused include. The remaining POSIX sites are platform-gated:
+`launcher_prints.inc` (fork/waitpid/readlink under `#ifndef _WIN32`; Windows
+uses CreateProcess/GetModuleFileNameW), `discord_presence.c` (non-Windows
+branch only), `launcher_ui.c` (non-Windows branch only; the Linux tar/update
+worker is `#ifndef _WIN32`), and `app_update_linux.inc` (included only by the
+Linux branch of `app_update.c`; Windows uses `app_update_win.inc`).
+
+Exact chain (run from a normal cmd, not PowerShell):
+
+```bat
+call "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+
+cmake -S C:\MoonEngine-src -B C:\MoonEngine-build ^
+  -G "Visual Studio 16 2019" -A x64 ^
+  -DPython3_EXECUTABLE=C:\Python313\python.exe
+
+cmake --build C:\MoonEngine-build --config Release --target MoonEngine -j 4
+```
+
+The produced binary is `C:\MoonEngine-build\Release\MoonEngine.exe`.
