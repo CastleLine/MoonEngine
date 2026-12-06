@@ -202,9 +202,10 @@ equal RUTHLESS field: `t=58.3 car=3 3->4`, `car=4 4->3`, with restore
 `docs/AI-SYSTEM-COMPARE.md` §D.4: field RUTHLESS/HARD/MEDIUM/EASY produced
 4/0/0/0 swaps, 0 contact, lane switches 65/58/58/56, mean commit gaps
 21.6/20.8/20.8/21.5 m. Manual 0 and 5 both gave the stock 2 swaps; vanilla
-A/B 0 pixels. Guest intent writes (`obj+0x51/0x44`) are implemented but
-fired 0 times: gaps stayed 19.8–23.2 m against 5.5–12.2 m windows, so the
-three-mode swap gate failed (only RUTHLESS swapped).
+A/B 0 pixels. The speed field was wrong (raw ~18–22 m/s constant); the lab
+now uses a four-frame progress-derived speed. Guest intent writes
+(`obj+0x51/0x44`) fire in EASY/MEDIUM/HARD/RUTHLESS (13/10/16/13), but swaps
+occur only in RUTHLESS (2), so the three-mode swap gate still fails.
 
 ## 6. Gate table
 

@@ -27,8 +27,11 @@
 /* Lab commit window: manual override >=0 (0 = stock 5.0), or auto
    clamp(speed * k_mode, 3, 18) per car. Normal races leave k at 0. */
 static int lab_commit_manual = -1;
-static float lab_commit_k[16];
+static float lab_commit_t[16];
 static int lab_commit_block[16];
+static float lab_speed[16];
+static float lab_speed_hist[16][4];
+static int lab_speed_i[16], lab_speed_n[16];
 
 void gt4_ai_set_lab_commit_m(float m)
 {
@@ -37,17 +40,21 @@ void gt4_ai_set_lab_commit_m(float m)
             lab_commit_manual ? "manual" : "stock", lab_commit_manual ? (double)m : 5.0);
 }
 
-void gt4_ai_set_lab_commit_k(int player, float k)
+void gt4_ai_set_lab_commit_t(int player, float t)
 {
     if (player >= 0 && player < 16)
-        lab_commit_k[player] = k > 0.f ? k : 0.f;
+        lab_commit_t[player] = t > 0.f ? t : 0.f;
 }
 
 void gt4_ai_reset_lab_commit(void)
 {
     for (int i = 0; i < 16; i++) {
-        lab_commit_k[i] = 0.f;
+        lab_commit_t[i] = 0.f;
         lab_commit_block[i] = 0;
+        lab_speed[i] = 0.f;
+        lab_speed_hist[i][0] = lab_speed_hist[i][1] = lab_speed_hist[i][2] =
+            lab_speed_hist[i][3] = 0.f;
+        lab_speed_i[i] = lab_speed_n[i] = 0;
     }
 }
 
@@ -78,12 +85,12 @@ static float lab_commit_window(uint32_t car)
         return 0.f;
     if (lab_commit_manual >= 0)
         return lab_commit_manual ? (float)lab_commit_manual : 5.0f;
-    if (lab_commit_k[player] > 0.f) {
-        window = GT4_F32(car + CAR_SPEED) * lab_commit_k[player];
-        if (window < 3.0f)
-            window = 3.0f;
-        else if (window > 18.0f)
-            window = 18.0f;
+    if (lab_commit_t[player] > 0.f) {
+        window = lab_speed[player] * lab_commit_t[player];
+        if (window < 8.0f)
+            window = 8.0f;
+        else if (window > 60.0f)
+            window = 60.0f;
     }
     return window;
 }
@@ -940,8 +947,26 @@ int gt4_ai_model(uint32_t obj)
     }
     {
         int player = (int)GT4_U8(car + CAR_PLAYER);
-        if (player >= 0 && player < 16 && lab_commit_block[player] > 0)
-            lab_commit_block[player]--;
+        if (player >= 0 && player < 16) {
+            float dist = GT4_F32(car + CAR_FIELD_COURSE_DISTANCE);
+            if (lab_commit_block[player] > 0)
+                lab_commit_block[player]--;
+            lab_speed_i[player] = (lab_speed_i[player] + 1) % 4;
+            lab_speed_hist[player][lab_speed_i[player]] = dist;
+            if (lab_speed_n[player] < 4)
+                lab_speed_n[player]++;
+            if (lab_speed_n[player] >= 4) {
+                int old = (lab_speed_i[player] + 1) % 4;
+                float d = dist - lab_speed_hist[player][old];
+                if (d < 0.f)
+                    d += course_length(lines);
+                if (d > 0.f) {
+                    float spd = d / (4.f / 60.f);
+                    if (spd > 0.f && spd < 200.f)
+                        lab_speed[player] = spd;
+                }
+            }
+        }
     }
     prof = profile(obj);
     ratio = corner_speed(obj);

@@ -1485,7 +1485,7 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 
 static void ai_diff_apply(gt4_race_run *r)
 {
-    static const float kmode[5] = {0.f, .25f, .35f, .45f, .55f};
+    static const float tmode[5] = {0.f, .50f, .70f, .90f, 1.10f};
     if (!r)
         return;
     if (r->ai_lab_drive) {
@@ -1494,14 +1494,14 @@ static void ai_diff_apply(gt4_race_run *r)
             int mode = i == 0 && r->ai_hero_difficulty > 0 ? r->ai_hero_difficulty
                                                            : r->ai_difficulty;
             int player = (int)GT4_U8(car + CAR_PLAYER);
-            gt4_ai_set_lab_commit_k(player, mode >= 0 && mode <= 4 ? kmode[mode] : 0.f);
+            gt4_ai_set_lab_commit_t(player, mode >= 0 && mode <= 4 ? tmode[mode] : 0.f);
         }
         if (!r->native_phantoms)
             for (int j = 0; j < r->phantom_count; j++) {
                 int player = (int)GT4_U8(r->phantom_car[j] + CAR_PLAYER);
-                gt4_ai_set_lab_commit_k(
+                gt4_ai_set_lab_commit_t(
                     player, r->ai_difficulty >= 0 && r->ai_difficulty <= 4
-                                ? kmode[r->ai_difficulty] : 0.f);
+                                ? tmode[r->ai_difficulty] : 0.f);
             }
     }
     if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0)
