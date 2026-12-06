@@ -4842,6 +4842,17 @@ int main(int argc, char **argv)
             race_game_set_ai_lab_hero(mode);
             continue;
         } /* --ai-lab only: car 0's own difficulty */
+        if (!strcmp(argv[i], "--ai-lab-defend")) {
+            char *end;
+            long n;
+            if (++i >= argc)
+                return 2;
+            n = strtol(argv[i], &end, 10);
+            if (*argv[i] == 0 || *end || (n != 0 && n != 1))
+                return 2;
+            race_game_set_ai_lab_defend((int)n);
+            continue;
+        } /* lab defence layer on/off */
         if (!strcmp(argv[i], "--ai-lab-commit-m")) {
             char *end;
             double v;

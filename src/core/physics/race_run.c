@@ -1431,8 +1431,8 @@ unsigned gt4_race_run_frames(const gt4_race_run *r)
 enum { AI_DIFF_FIELDS = 5 };
 static const uint32_t ai_diff_offset[AI_DIFF_FIELDS] = {0x6c, 0x00, 0x60, 0x0c, 0x04};
 static const float ai_diff_mul[4][AI_DIFF_FIELDS] = {
-    {0.86f, 0.90f, 0.65f, 0.85f, 0.96f}, /* EASY */
-    {0.97f, 1.02f, 0.88f, 0.95f, 1.00f}, /* MEDIUM */
+    {0.80f, 0.90f, 0.65f, 0.85f, 0.96f}, /* EASY */
+    {0.92f, 1.02f, 0.88f, 0.95f, 1.00f}, /* MEDIUM */
     {1.00f, 1.12f, 1.15f, 1.10f, 1.03f}, /* HARD */
     /* RUTHLESS: HARD plus the whole awareness/overtake/defence row set.
        The profile writes stay the five measured fields. */
@@ -1485,7 +1485,7 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 
 static void ai_diff_apply(gt4_race_run *r)
 {
-    static const float tmode[5] = {0.f, .50f, .70f, .90f, 1.10f};
+    static const float tmode[5] = {0.f, .75f, .85f, .95f, 1.10f};
     if (!r)
         return;
     if (r->ai_lab_drive) {
@@ -1541,6 +1541,30 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
     ai_diff_apply(r);
 }
 
+
+void gt4_race_run_ai_defend(gt4_race_run *r, int id, int lane)
+{
+    uint32_t car, obj;
+    if (!r || id < 0 || id >= r->cars)
+        return;
+    car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)id * CAR_SIZE;
+    obj = car + CAR_FIELD_DRIVER_MODEL;
+    if (lane >= 1 && lane <= 6)
+        gt4_ai_line_switch(obj, lane, 0);
+    GT4_U16(obj + 0x18) = 180;
+}
+
+void gt4_race_run_ai_defend_release(gt4_race_run *r, int id, int lane)
+{
+    uint32_t car, obj;
+    if (!r || id < 0 || id >= r->cars)
+        return;
+    car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)id * CAR_SIZE;
+    obj = car + CAR_FIELD_DRIVER_MODEL;
+    if (lane >= 1 && lane <= 6)
+        gt4_ai_line_switch(obj, lane, 0);
+    GT4_U16(obj + 0x18) = 0;
+}
 
 void gt4_race_run_ai_intent(gt4_race_run *r, int id, int rival_player)
 {

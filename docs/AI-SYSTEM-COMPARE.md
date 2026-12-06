@@ -1148,6 +1148,39 @@ its own; a second forced write would duplicate that and cannot supply the
 missing position gain. Gate (a) still fails (only RUTHLESS swaps); contact is
 0 everywhere; VANILLA has 0 intents and A/B is 0 pixels / 0 lab lines.
 
+## D.8 Far vision and defence (lab only)
+
+Far vision (`race_game_hud.inc`, lab planner) scans every present rival within
+80 m of course progress, counts them (`n`), and ranks the car ahead by
+`catch_t = gap / max(0.1, closing)`; `pass_t = catch_t + 2.0`. It logs
+`ai see:` once per second and `ai see target:` when the best target changes.
+The watched car's line is shown as one small row in DECISION.
+
+60 s RUTHLESS proof lines:
+
+```
+ai see: car=3 n=5 first=2 gap=20.2 closing=3.57 catch=5.6s
+ai see target: car=0 from=-1 to=5 why=new
+ai see target: car=0 from=5 to=-1 why=lost
+```
+
+Defence writes only GT4's own lane fields through `gt4_ai_line_switch` plus
+`obj+0x18=180`: inside lane on a threat with `catch_t < 1.2 s`, hold while
+`< 1.5 s`, release to the base lane at `> 2.5 s`, section change, or contact.
+`--ai-lab-defend 0|1` (default on in lab).
+
+120 s, hero RUTHLESS attacker vs field HARD defenders:
+
+| defence | hero swaps | all swaps | contact | defend lines |
+|---|---|---|---|---|
+| ON | 0 | 0 | 0 | 364 |
+| OFF | 0 | 2 | 0 | 0 |
+
+Defence reduced the field's swaps from 2 to 0, but the hero completed 0
+passes in both runs, so the requested "defence reduces the hero's swaps"
+gate **FAILED** (0 vs 0). Contact stayed 0. VANILLA mode prints 0 `ai see:`,
+0 `ai defend:`, 0 `ai intent:` lines; vanilla A/B is 0 pixels / 0 lab lines.
+
 ---
 
 ## Not verified

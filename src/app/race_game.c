@@ -102,6 +102,7 @@ static int ai_opponents_request = -1;
 static char lab_one_make_request[96];
 /* --ai-lab-watch: the car the lab's HUD, camera and breadcrumb follow. */
 static int ai_watch_request = 0;
+static int ai_defend_request = 1; /* --ai-lab-defend: default on in the lab */
 /* --cam-top / --cam-top-fixed: the lab opens straight in the top camera. */
 static int ai_top_request = 0;      /* 0 off, 1 follow the car, 2 a fixed world point */
 static float ai_top_height_request = 45.f;
@@ -131,6 +132,14 @@ void race_game_set_lab_one_make(const char *label)
 void race_game_set_ai_lab_watch(int car)
 {
     ai_watch_request = car >= 0 ? car : 0;
+}
+void race_game_set_ai_lab_defend(int on)
+{
+    ai_defend_request = on != 0;
+}
+int race_game_ai_lab_defend(void)
+{
+    return ai_defend_request;
 }
 void race_game_set_ai_cam_top(float height)
 {

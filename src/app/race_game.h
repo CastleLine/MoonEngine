@@ -38,6 +38,9 @@ int race_game_lab_pointer(race_game *g, int enabled, float x, float y, int actio
 /* --ai-lab-watch <n>: in the lab the HUD, camera and breadcrumb follow car n
    (default 0, car 0). A normal race is untouched. */
 void race_game_set_ai_lab_watch(int car);
+/* --ai-lab-defend 0|1: lab defence layer, default on. */
+void race_game_set_ai_lab_defend(int on);
+int race_game_ai_lab_defend(void);
 /* --cam-top / --cam-top-fixed: the lab opens straight in the top camera,
    following the car or parked over a fixed world point. */
 void race_game_set_ai_cam_top(float height);

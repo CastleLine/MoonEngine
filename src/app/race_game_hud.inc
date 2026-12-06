@@ -1,4 +1,6 @@
 #include "hud_font.h"
+
+static char lab_see_line[96];
 #include "race_hud_oil.h"
 /* the display's car icon (RaceDisplay +0x2D14): func_003A6678 draws the
    car's 96x64 picture (func_004997B0 2, 0x60, 0x40), CarIconMaker's first
@@ -574,7 +576,7 @@ static void draw_lab_act(race_game *g, double dt)
         return;
     lab_chrome(g, x, y, w, 88, "DECISION TRACE");
     {
-    int shown = g->lab_act_n < 4 ? g->lab_act_n : 4;
+    int shown = g->lab_act_n < 3 ? g->lab_act_n : 3;
     for (int k = 0; k < shown; k++) {
         int i = (g->lab_act_head - 1 - k + 5) % 5;
         int age = k;
@@ -622,6 +624,10 @@ static void draw_lab_act(race_game *g, double dt)
         if (row > widest)
             widest = row;
     }
+    }
+    if (lab_see_line[0]) {
+        uint8_t sc[4] = {150, 160, 175, 200};
+        hud_font_draw(HUD_FONT_9, x + 10, y + 68, lab_see_line, 0, sc);
     }
     if (getenv("MOON_AI_LAB_TRACE")) {
         static unsigned lw_sec = ~0u;
@@ -963,7 +969,7 @@ static float lab_profile_ceil(uint32_t car)
 
 static float lab_mode_t(const race_game *g, int id)
 {
-    static const float tmode[5] = {0.f, .50f, .70f, .90f, 1.10f};
+    static const float tmode[5] = {0.f, .75f, .85f, .95f, 1.10f};
     int mode = id == 0 && g->lab_hero >= 0 ? g->lab_hero : g->ai_difficulty;
     return mode >= 0 && mode <= 4 ? tmode[mode] : 0.f;
 }
@@ -987,6 +993,11 @@ static void lab_ai_plans(race_game *g)
     static int intent_active[MOON_MAX_CARS], intent_rival[MOON_MAX_CARS];
     static int intent_start_line[MOON_MAX_CARS], intent_moved[MOON_MAX_CARS];
     static int intent_last_why[MOON_MAX_CARS];
+    static int see_target[MOON_MAX_CARS], see_n[MOON_MAX_CARS];
+    static float see_gap[MOON_MAX_CARS], see_closing[MOON_MAX_CARS], see_catch[MOON_MAX_CARS];
+    static int defend_active[MOON_MAX_CARS], defend_threat[MOON_MAX_CARS];
+    static int defend_lane[MOON_MAX_CARS], defend_base[MOON_MAX_CARS];
+    static int defend_section[MOON_MAX_CARS], defend_state[MOON_MAX_CARS];
     static unsigned intent_until[MOON_MAX_CARS], intent_cooldown[MOON_MAX_CARS];
     static float intent_window[MOON_MAX_CARS];
     static float plan_base_ceil[MOON_MAX_CARS];
@@ -1026,6 +1037,14 @@ static void lab_ai_plans(race_game *g)
             intent_start_line[i] = -1;
             intent_moved[i] = 0;
             intent_last_why[i] = -1;
+            see_target[i] = -1;
+            see_n[i] = 0;
+            see_gap[i] = see_closing[i] = see_catch[i] = 0.f;
+            defend_active[i] = 0;
+            defend_threat[i] = -1;
+            defend_lane[i] = defend_base[i] = 6;
+            defend_section[i] = -1;
+            defend_state[i] = 0;
             intent_until[i] = 0;
             intent_cooldown[i] = 0;
             intent_window[i] = 0.f;
@@ -1105,6 +1124,107 @@ static void lab_ai_plans(race_game *g)
             fprintf(stderr, "ai pace: car=%d lap=%.2f avg3=%.2f\n", id, (double)disp,
                     (double)avg);
         }
+        if (g->ai_difficulty != 0) {
+            int best = -1, behind = -1, n = 0;
+            float best_catch = 1e9f, best_gap = 0.f, best_closing = 0.f;
+            float behind_catch = 1e9f, behind_gap = 0.f;
+            for (int j = 0; j < g_lab_aware.n; j++) {
+                const gt4_ai_car *o = &g_lab_aware.car[j];
+                float dp, gap, closing, ct;
+                if (j == i || !o->present)
+                    continue;
+                dp = o->progress - c->progress;
+                gap = fabsf(dp);
+                if (gap > 80.f)
+                    continue;
+                n++;
+                if (dp > 0.f) {
+                    closing = derived_speed[id] - derived_speed[j];
+                    if (closing > .1f) {
+                        ct = gap / closing;
+                        if (ct < best_catch) {
+                            best_catch = ct;
+                            best = j;
+                            best_gap = gap;
+                            best_closing = closing;
+                        }
+                    }
+                } else {
+                    closing = derived_speed[j] - derived_speed[id];
+                    if (closing > .1f) {
+                        ct = gap / closing;
+                        if (ct < behind_catch) {
+                            behind_catch = ct;
+                            behind = j;
+                            behind_gap = gap;
+                        }
+                    }
+                }
+            }
+            if (getenv("MOON_AI_LAB_TRACE") && sec != pace_print_sec) {
+                fprintf(stderr,
+                        "ai see: car=%d n=%d first=%d gap=%.1f closing=%.2f catch=%.1fs\n", id, n,
+                        best, (double)best_gap, (double)best_closing, (double)best_catch);
+            }
+            if (best != see_target[id] && getenv("MOON_AI_LAB_TRACE")) {
+                fprintf(stderr, "ai see target: car=%d from=%d to=%d why=%s\n", id,
+                        see_target[id], best,
+                        best < 0 ? "lost" : see_target[id] < 0 ? "new" : "catch");
+            }
+            see_target[id] = best;
+            see_n[id] = n;
+            see_gap[id] = best_gap;
+            see_closing[id] = best_closing;
+            see_catch[id] = best_catch;
+            if (id == g->ai_lab_watch) {
+                if (best >= 0)
+                    snprintf(lab_see_line, sizeof lab_see_line, "SEE n=%d first=%d gap=%.0f catch=%.1fs",
+                             n, best, (double)best_gap, (double)best_catch);
+                else
+                    snprintf(lab_see_line, sizeof lab_see_line, "SEE n=%d first=-", n);
+            }
+            if (race_game_ai_lab_defend()) {
+                uint32_t obj = car ? car + CAR_FIELD_DRIVER_MODEL : 0;
+                int kind = obj ? (int)GT4_U8(obj + 0x1f) : 0;
+                int cur = obj ? (int)GT4_U8(obj + 0x1c) : 6;
+                int section = obj ? (int)GT4_U8(obj + 0x1d) : -1;
+                int inside = kind == 1 ? 1 : kind == 2 ? 2 : (cur == 1 ? 1 : 2);
+                int state = 0;
+                if (defend_active[id]) {
+                    if (g_lab_aware.contact || behind < 0 || behind != defend_threat[id] ||
+                        behind_catch > 2.5f || section != defend_section[id]) {
+                        gt4_race_run_ai_defend_release(g->run, id, defend_base[id]);
+                        state = 3;
+                        defend_active[id] = 0;
+                    } else if (behind_catch < 1.5f) {
+                        if (obj && GT4_U16(obj + 0x18) == 0)
+                            gt4_race_run_ai_defend(g->run, id, defend_lane[id]);
+                        state = 2;
+                    } else {
+                        state = 2;
+                    }
+                } else if (behind >= 0 && behind_catch < 1.2f && cur != inside) {
+                    defend_active[id] = 1;
+                    defend_threat[id] = behind;
+                    defend_lane[id] = inside;
+                    defend_base[id] = cur;
+                    defend_section[id] = section;
+                    gt4_race_run_ai_defend(g->run, id, inside);
+                    state = 1;
+                }
+                if (state && state != defend_state[id] && getenv("MOON_AI_LAB_TRACE")) {
+                    fprintf(stderr,
+                            "ai defend: car=%d threat=%d catch=%.2fs lane=%d state=%s\n", id,
+                            behind, (double)behind_catch,
+                            state == 3 ? defend_base[id] : defend_lane[id],
+                            state == 1 ? "cover" : state == 3 ? "release" : "hold");
+                    defend_state[id] = state;
+                } else if (!state) {
+                    defend_state[id] = 0;
+                }
+            }
+        }
+
         /* Planner runs twice a second, and every frame while a plan lives. */
         sec_now = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1d) : 0;
         if (frame % 30u == 0u || plan_active[id]) {
@@ -1204,7 +1324,7 @@ static void lab_ai_plans(race_game *g)
                         intent_start_line[id] = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c) : -1;
                         intent_moved[id] = 0;
                         intent_last_why[id] = -1;
-                        intent_until[id] = frame + 120u;
+                        intent_until[id] = frame + 240u;
                         intent_window[id] = w;
                         fprintf(stderr,
                                 "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=set\n", id,

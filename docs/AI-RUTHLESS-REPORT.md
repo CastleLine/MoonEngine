@@ -207,7 +207,9 @@ now uses a four-frame progress-derived speed. Guest intent writes
 (`obj+0x51/0x44`) fire in EASY/MEDIUM/HARD/RUTHLESS (13/10/16/13), but swaps
 occur only in RUTHLESS (2). `lane_change` does move the car (HARD: 13
 intents, 8 moved=1), so the blocker is not lane refusal; the pass still does
-not gain a place. The three-mode swap gate fails.
+not gain a place. The three-mode swap gate fails. Far vision and lab defence are implemented;
+defence reduced field swaps 2->0 in the HARD-defender run but the hero still
+completed 0 passes in both ON/OFF, so that gate also fails (0 vs 0).
 
 ## 6. Gate table
 
