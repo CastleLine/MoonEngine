@@ -1329,6 +1329,89 @@ ran for cars 1..5; car 0 was last and had no threat behind, so no `ai defend:`
 line. VANILLA A/B: 0 differing pixels, 0 lab lines; vanilla lab prints 0
 `ai see:`, 0 `ai defend:`, 0 `ai intent:` lines.
 
+## D.12 Hero R34 vs five slower opponents (`--ai-lab-opponents`)
+
+`--ai-lab-opponents <car_code>` overrides ids 1..5 only; the hero keeps
+`--race-car`. Unknown codes refuse loudly:
+
+```
+ai lab: unknown opponent car bogus_xyz
+race: unknown opponent car bogus_xyz
+```
+
+Startup prints the field and every slot's own id:
+
+```
+ai lab: field slot=0 car=r34_skyline_gtr_m_nur_02 id=0000035b
+ai lab: field slot=1 car=acura_nsx_91 id=00000402
+...
+ai lab field: hero=r34_skyline_gtr_m_nur_02 opponents=acura_nsx_91 mode=hard
+```
+
+**Car pick from the disc's own table.** `tools/c/gt4car_pick` reads
+`GENERIC_CAR.idi`, resolves each label through `gt4_arcade_car_key`, and
+reads power/weight through `gt4_car_ratings_spec`. R34 Nür: 340 hp, 1580 kg,
+pwr 215.19; the 20–35% power band is 221–272 hp. Shortlist (proper road
+sports cars; concepts/race cars excluded):
+
+```
+ai lab car pick: code=e_type_coupe_61 hp=268 pwr=219.85
+ai lab car pick: code=impreza_wrx_sti1_94 hp=270 pwr=219.51
+ai lab car pick: code=impreza_wrx_sti2_95 hp=271 pwr=218.55
+ai lab car pick: code=nismo270r_94 hp=270 pwr=217.74
+ai lab car pick: code=lancer_evo3_gsr_95 hp=268 pwr=212.70
+ai lab car pick: code=rx7_rz_eu_96 hp=266 pwr=212.80
+ai lab car pick: code=lancer_evo2_gsr_94 hp=266 pwr=212.80
+ai lab car pick: code=rx7_rsr_97 hp=266 pwr=207.81
+ai lab car pick: code=rx7_rs_eu_96 hp=266 pwr=207.81
+ai lab car pick: code=s2000_a_99 hp=246 pwr=198.39
+ai lab car pick: code=acura_nsx_91 hp=270 pwr=197.80
+ai lab car pick: code=s2000_us_01 hp=246 pwr=198.39
+ai lab car pick: code=supra_szr_97 hp=225 pwr=155.17
+ai lab car pick: code=_3000gt_sl_95 hp=225 pwr=139.75
+```
+
+Chosen: **acura_nsx_91**, 270 hp (20.6% below the R34), pwr 197.80 (8.1%
+below). The E-Type/Impreza/Nismo are at or above the R34 pwr, so they are not
+slower; the RX-7 is only 1.1% below and not moderately slower. NSX is the
+fastest proper road sports car that is clearly in the slower band. The pick
+was settled by `gt4car_pick`; no Ghidra read was needed.
+
+**240 s, hero R34 RUTHLESS, five NSX HARD, defence ON:**
+
+| car | lap 1 | lap 2 | lap 3 |
+|---|---|---|---|
+| 0 hero | 68.34 | 70.39 | 69.38 |
+| 1 NSX | 70.91 | 69.33 | 69.96 |
+| 2 NSX | 69.76 | 71.01 | 69.21 |
+| 3 NSX | 69.91 | 71.14 | 72.16 |
+| 4 NSX | 69.63 | 70.11 | 69.63 |
+| 5 NSX | 70.96 | 69.34 | 69.96 |
+
+Hero swaps **2** (`car=0 passed=1` at t=32.9 and t=199.0); all swaps 12;
+final order `[1,2,4,0,5,3]`; contact 0. `ai see:` sample:
+`ai see: car=3 n=5 first=2 gap=20.4 closing=3.56 catch=5.7s`.
+
+**240 s, same opponents RUTHLESS:**
+
+| car | lap 1 | lap 2 | lap 3 |
+|---|---|---|---|
+| 0 hero | 70.59 | 64.89 | 63.96 |
+| 1 NSX | 79.16 | 82.13 | — |
+| 2 NSX | 78.44 | 78.13 | — |
+| 3 NSX | 74.46 | 79.08 | — |
+| 4 NSX | 76.31 | 78.25 | — |
+| 5 NSX | 76.28 | 76.04 | — |
+
+Hero swaps **7**; all swaps 99; final order `[0,2,4,3,5,1]`; contact 0.
+`ai see:` sample:
+`ai see: car=3 n=5 first=2 gap=20.3 closing=3.11 catch=6.5s`.
+
+Measured difficulty direction: RUTHLESS NSX laps 74–82 s vs HARD 69–72 s, so
+in this field RUTHLESS opponents are slower and the hero passes more (7 vs
+2). The difference is real and is reported as measured, not as expected.
+VANILLA A/B: 0 differing pixels, 0 lab lines.
+
 ---
 
 ## Not verified

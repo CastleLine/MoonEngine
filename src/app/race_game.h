@@ -27,6 +27,8 @@ int race_game_ai_lab_all(void);
 /* --ai-lab-one-make <label>: use that car for every official and phantom slot
    on the lab's first launch (later panel Apply may override). */
 void race_game_set_lab_one_make(const char *label);
+/* --ai-lab-opponents <car_code>: opponents ids 1..5 only; hero stays --race-car. */
+void race_game_set_lab_opponents(const char *label);
 /* The hero mode requested for car 0 in the lab, or -1 when not requested.
    The HUD needs it because the field mode alone would mislabel car 0. */
 int race_game_ai_lab_hero(void);

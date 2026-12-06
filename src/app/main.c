@@ -4891,6 +4891,12 @@ int main(int argc, char **argv)
             race_game_set_lab_one_make(argv[i]);
             continue;
         } /* --ai-lab first launch: the same car in every slot */
+        if (!strcmp(argv[i], "--ai-lab-opponents")) {
+            if (++i >= argc || !*argv[i] || strlen(argv[i]) > 80)
+                return 2;
+            race_game_set_lab_opponents(argv[i]);
+            continue;
+        } /* --ai-lab first launch: opponents only, hero keeps --race-car */
         if (!strcmp(argv[i], "--ai-lab-watch")) {
             char *end;
             long n = 0;

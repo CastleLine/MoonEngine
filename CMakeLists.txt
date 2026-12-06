@@ -794,6 +794,8 @@ target_link_libraries(gt4course PRIVATE ${MOON_CORE_STACK})
 
 add_executable(gt4spec tools/c/gt4spec.c)
 target_link_libraries(gt4spec PRIVATE ${MOON_CORE_STACK})
+add_executable(gt4car_pick tools/c/gt4car_pick.c)
+target_link_libraries(gt4car_pick PRIVATE moon_physics ${MOON_CORE_STACK})
 add_executable(gt4model_survey tools/c/gt4model_survey.c)
 target_link_libraries(gt4model_survey PRIVATE ${MOON_CORE_STACK} miniz)
 add_executable(gt4car_survey tools/c/gt4car_survey.c src/platform/sdl/car_model.c)

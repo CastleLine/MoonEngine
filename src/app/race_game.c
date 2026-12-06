@@ -102,6 +102,8 @@ static int ai_opponents_request = -1;
 /* --ai-lab-one-make: the car every official and phantom slot uses on the
    lab's first launch. Consumed once so a later panel Apply can override it. */
 static char lab_one_make_request[96];
+/* --ai-lab-opponents: opponents only (ids 1..5), the hero keeps --race-car. */
+static char lab_opponent_request[96];
 /* --ai-lab-watch: the car the lab's HUD, camera and breadcrumb follow. */
 static int ai_watch_request = 0;
 static int ai_defend_request = 1; /* --ai-lab-defend: default on in the lab */
@@ -140,6 +142,10 @@ void race_game_set_ai_lab_all(int mode)
 void race_game_set_lab_one_make(const char *label)
 {
     snprintf(lab_one_make_request, sizeof lab_one_make_request, "%s", label ? label : "");
+}
+void race_game_set_lab_opponents(const char *label)
+{
+    snprintf(lab_opponent_request, sizeof lab_opponent_request, "%s", label ? label : "");
 }
 void race_game_set_ai_lab_watch(int car)
 {
@@ -426,6 +432,8 @@ struct race_game {
     /* --ai-lab: the CAR row applied to every slot (officials and phantoms),
        empty until the panel's Enter. A normal race never reads it. */
     char lab_uniform_car[96];
+    /* --ai-lab-opponents: opponents only, the hero stays --race-car. */
+    char lab_opponent_car[96];
     int last_color, last_colors[MOON_MAX_CARS - 1], last_nothers, last_has_colors;
     int last_prepared;
     gt4_race_desc last_desc;
@@ -1653,6 +1661,10 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
         snprintf(g->lab_uniform_car, sizeof g->lab_uniform_car, "%s", lab_one_make_request);
         lab_one_make_request[0] = 0;
     }
+    if (g->ai_lab && lab_opponent_request[0]) {
+        snprintf(g->lab_opponent_car, sizeof g->lab_opponent_car, "%s", lab_opponent_request);
+        lab_opponent_request[0] = 0;
+    }
     race_game_stop(g);
     /* MOption.apply publishes MUnit globally (004365B8 +4C..68), so
        prepared license/mission/career races use the same applied units. */
@@ -1678,9 +1690,24 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                 one_make_others[i] = g->lab_uniform_car;
             others = one_make_others;
         }
+        if (!prepared && g->ai_lab && g->lab_opponent_car[0]) {
+            for (int i = 0; i < nothers; i++)
+                one_make_others[i] = g->lab_opponent_car;
+            others = one_make_others;
+        }
     }
     vol = gt4_vol_open(g->disc, &err);
     labels = vol ? gt4_vol_read(vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &n) : NULL;
+    if (g->ai_lab && g->lab_opponent_car[0]) {
+        uint32_t oid = 0;
+        if (!labels || !gt4_specdb_label(labels, n, g->lab_opponent_car, &oid)) {
+            fprintf(stderr, "ai lab: unknown opponent car %s\n", g->lab_opponent_car);
+            snprintf(msg, len, "unknown opponent car %s", g->lab_opponent_car);
+            free(labels);
+            gt4_vol_close(vol);
+            return 0;
+        }
+    }
     if (prepared) {
         d = *prepared;
         course = d.course;
@@ -2057,6 +2084,13 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
                                                       : video_settings_ai_difficulty())
             : 0;
     d.ai_difficulty = g->ai_difficulty;
+    if (g->ai_lab && g->lab_opponent_car[0]) {
+        static const char *const mode_name[5] = {"vanilla", "easy", "medium", "hard",
+                                                 "ruthless"};
+        int mode = g->ai_difficulty >= 0 && g->ai_difficulty < 5 ? g->ai_difficulty : 0;
+        fprintf(stderr, "ai lab field: hero=%s opponents=%s mode=%s\n", car,
+                g->lab_opponent_car, mode_name[mode]);
+    }
     g->run = gt4_race_run_open(g->disc, &d, msg, len);
     if (!g->run)
         return 0;
