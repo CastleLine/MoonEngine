@@ -824,6 +824,7 @@ void gt4_race_restore_entry(uint32_t entry, const uint8_t *record)
 gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *msg, size_t len)
 {
     gt4_race_set_no_finish(0); /* a normal run never inherits the lab's gate */
+    gt4_ai_reset_lab_commit();
 #ifndef MOON_LEGACY_RECORDING
     /* Native GT4R v1 predates the EE arithmetic correction. Keep its old
        commands reproducible; live races and original files share the solver. */
@@ -1484,7 +1485,26 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 
 static void ai_diff_apply(gt4_race_run *r)
 {
-    if (!r || (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0))
+    static const float kmode[5] = {0.f, .25f, .35f, .45f, .55f};
+    if (!r)
+        return;
+    if (r->ai_lab_drive) {
+        for (int i = 0; i < r->cars; i++) {
+            uint32_t car = r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE;
+            int mode = i == 0 && r->ai_hero_difficulty > 0 ? r->ai_hero_difficulty
+                                                           : r->ai_difficulty;
+            int player = (int)GT4_U8(car + CAR_PLAYER);
+            gt4_ai_set_lab_commit_k(player, mode >= 0 && mode <= 4 ? kmode[mode] : 0.f);
+        }
+        if (!r->native_phantoms)
+            for (int j = 0; j < r->phantom_count; j++) {
+                int player = (int)GT4_U8(r->phantom_car[j] + CAR_PLAYER);
+                gt4_ai_set_lab_commit_k(
+                    player, r->ai_difficulty >= 0 && r->ai_difficulty <= 4
+                                ? kmode[r->ai_difficulty] : 0.f);
+            }
+    }
+    if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0)
         return; /* vanilla: zero writes, no snapshot */
     if (r->ai_hero_difficulty > 0)
         ai_diff_car(r, 0, r->cond + CONDUCTOR_FIELD_CARS_U, r->ai_hero_difficulty);

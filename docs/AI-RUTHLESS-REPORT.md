@@ -198,10 +198,11 @@ removed. Whitelisted hero trims (target/brake) plus GT4's own lane change gave
 2 swaps in 60 s, hero RUTHLESS vs field EASY:
 `t=34.9 6->5`, `t=55.2 5->4`. The pace planner also produced swaps in the
 equal RUTHLESS field: `t=58.3 car=3 3->4`, `car=4 4->3`, with restore
-`target=1.14 brake=1.48`. The commit-window experiment (`--ai-lab-commit-m
-5/8/12`) is in `docs/AI-SYSTEM-COMPARE.md` §D.4: 2/4/4 swaps, 0 contact, all
-restores pristine; the 12 s commit→swap causality gate failed (commits at
-6.5–13.6 s, swaps at 49–58 s). Vanilla A/B 0 pixels.
+`target=1.14 brake=1.48`. The speed/difficulty commit window is in
+`docs/AI-SYSTEM-COMPARE.md` §D.4: field RUTHLESS/HARD/MEDIUM/EASY produced
+4/0/0/0 swaps, 0 contact, lane switches 65/58/58/56, mean commit gaps
+21.6/20.8/20.8/21.5 m. Manual 0 and 5 both gave the stock 2 swaps; vanilla
+A/B 0 pixels.
 
 ## 6. Gate table
 

@@ -429,9 +429,12 @@ float gt4_line_heading(uint32_t lines, int index, int from, float d); /* func_00
    0 when the section carries no usable corner. Read only. */
 int gt4_ai_lab_corner(uint32_t obj, float *radius, float *grip);
 void gt4_ai_pedals(uint32_t obj, float v, float k);                   /* func_00464770 */
-/* Lab-only commit distance for nearby_follow's gap gate (default 5.0 m;
-   <=0 restores the original 5.0). A normal race never calls this. */
+/* Lab-only commit distance: manual override (0 = stock 5.0), per-car
+   speed*k windows, and the 2 s contact block. A normal race leaves k at 0. */
 void gt4_ai_set_lab_commit_m(float m);
+void gt4_ai_set_lab_commit_k(int player, float k);
+void gt4_ai_reset_lab_commit(void);
+void gt4_ai_abort_pass(uint32_t car);
 void gt4_car_driver(uint32_t car, uint32_t buf);
 void gt4_step(uint32_t conductor, int replay, uint32_t buf);
 /* func_0034DB30 */ /* func_00349FD0 (buf: 0x40 bytes of guest memory) */

@@ -961,6 +961,13 @@ static float lab_profile_ceil(uint32_t car)
     return prof ? GT4_F32(prof + 0x6c) : 0.f;
 }
 
+static float lab_mode_k(const race_game *g, int id)
+{
+    static const float kmode[5] = {0.f, .25f, .35f, .45f, .55f};
+    int mode = id == 0 && g->lab_hero >= 0 ? g->lab_hero : g->ai_difficulty;
+    return mode >= 0 && mode <= 4 ? kmode[mode] : 0.f;
+}
+
 /* Lab pace estimate and pass planner. Pace is a projected lap from each
    car's own progress, or the rolling real lap times once they exist. */
 static void lab_ai_plans(race_game *g)
@@ -974,6 +981,7 @@ static void lab_ai_plans(race_game *g)
     static int plan_corners[MOON_MAX_CARS], plan_start_pos[MOON_MAX_CARS];
     static int plan_last_section[MOON_MAX_CARS];
     static unsigned plan_expiry[MOON_MAX_CARS];
+    static unsigned plan_cooldown[MOON_MAX_CARS];
     static float plan_base_ceil[MOON_MAX_CARS];
     static int plan_commit_logged[MOON_MAX_CARS];
     static unsigned pace_print_sec = ~0u;
@@ -1003,6 +1011,7 @@ static void lab_ai_plans(race_game *g)
             plan_start_pos[i] = 0;
             plan_last_section[i] = -1;
             plan_expiry[i] = 0;
+            plan_cooldown[i] = 0;
             plan_base_ceil[i] = 0.f;
             plan_commit_logged[i] = 0;
         }
@@ -1062,16 +1071,27 @@ static void lab_ai_plans(race_game *g)
             float delta = 0.f, gap = c->gap;
             int pos = car ? (int)GT4_U8(car + CAR_FIELD_POSITION) : 0;
             if (plan_active[id]) {
-                int abort = 0;
+                int abort = 0, pass_abort = 0;
                 const char *why = NULL;
                 uint32_t obj = car ? car + CAR_FIELD_DRIVER_MODEL : 0;
                 if (!plan_commit_logged[id] && obj && GT4_U16(obj + 0x18) > 0) {
+                    float k = lab_mode_k(g, id), w;
                     plan_commit_logged[id] = 1;
+                    w = c->speed * k;
+                    if (w < 3.f)
+                        w = 3.f;
+                    else if (w > 18.f)
+                        w = 18.f;
                     fprintf(stderr, "ai plan commit: car=%d target=%d t=%.1f\n", id,
                             plan_target[id], (double)frame / 60.0);
+                    fprintf(stderr,
+                            "ai pass: car=%d rival=%d gap=%.1f v=%.1f window=%.1f k=%.2f\n",
+                            id, plan_target[id], (double)c->gap, (double)c->speed, (double)w,
+                            (double)k);
                 }
-                if (g_lab_aware.contact) {
+                if (g_lab_aware.contact && plan_commit_logged[id]) {
                     abort = 1;
+                    pass_abort = 1;
                     why = "contact";
                 } else if (pos > 0 && pos != plan_start_pos[id]) {
                     abort = 1;
@@ -1093,6 +1113,12 @@ static void lab_ai_plans(race_game *g)
                     float cur = lab_profile_ceil(tc);
                     if (why)
                         fprintf(stderr, "ai plan abort: car=%d reason=%s\n", id, why);
+                    if (pass_abort) {
+                        fprintf(stderr, "ai pass abort: car=%d reason=contact t=%.1f\n", id,
+                                (double)frame / 60.0);
+                        gt4_ai_abort_pass(car);
+                        plan_cooldown[id] = frame + 120u;
+                    }
                     fprintf(stderr, "ai plan restore: car=%d ceil=%.3f (base=%.3f)\n",
                             plan_target[id], (double)cur, (double)plan_base_ceil[id]);
                     plan_active[id] = 0;
@@ -1101,7 +1127,8 @@ static void lab_ai_plans(race_game *g)
                     gap = c->gap;
                 }
             }
-            if (!plan_active[id] && target >= 0 && target < g_lab_aware.n) {
+            if (!plan_active[id] && frame >= plan_cooldown[id] && target >= 0 &&
+                target < g_lab_aware.n) {
                 delta = avg - pace_avg[target];
                 if (delta < -.15f && gap < 40.f &&
                     (c->decision == GT4_AI_OVERTAKE || c->decision == GT4_AI_FOLLOW)) {

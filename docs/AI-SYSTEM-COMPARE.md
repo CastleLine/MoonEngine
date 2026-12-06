@@ -1009,30 +1009,48 @@ with a measured delta.
 - Added `--ai-lab-commit-m <f>`: lab-only scale of the `nearby_follow` 5.0 m
   distance gate (`ai.c:2147`), default 5.0, `0` restores the original.
 
-## D.4 Measured commit windows (equal field, 60 s)
+## D.4 Speed/difficulty commit window (implemented)
 
-Hero RUTHLESS vs field RUTHLESS, one-make R34, Tsukuba, 640x448. Lap column is
-the planner's projected lap (`avg3` had no completed 3-lap sample in 60 s).
+The fixed scalar is replaced by a per-car window computed in
+`nearby_follow` (`ai.c:2208`):
 
-| window | swaps | contact frames | lane switches | plans | commits | restores | car0 pace |
+```
+commit_m = clamp(car_speed_mps * k_mode, 3.0, 18.0)
+```
+
+`car_speed_mps` is `GT4_F32(car + CAR_SPEED)` (the same field the model
+reads). `k`: RUTHLESS 0.55, HARD 0.45, MEDIUM 0.35, EASY 0.25, VANILLA 0
+(stock 5.0 gate). `--ai-lab-commit-m <f>` is a manual test override; `0`
+forces the stock 5.0 m gate and no scaling.
+
+The hero stays RUTHLESS; the field mode supplies k for the other cars.
+Equal field, one-make R34, Tsukuba, 60 s:
+
+| field mode | k | window at v=22.2 | swaps | contact | lane switches | commits | mean commit gap |
 |---|---|---|---|---|---|---|---|
-| 5 m | 2 | 0 | 63 | 5 | 3 | 5 | lap 16.28, avg3 0.00 |
-| 8 m | 4 | 0 | 62 | 8 | 6 | 8 | lap 16.28, avg3 0.00 |
-| 12 m | 4 | 0 | 60 | 6 | 4 | 6 | lap 16.26, avg3 0.00 |
+| RUTHLESS | 0.55 | 12.2 m | 4 | 0 | 65 | 4 | 21.6 m |
+| HARD | 0.45 | 10.0 m | 0 | 0 | 58 | 4 | 20.8 m |
+| MEDIUM | 0.35 | 7.7 m | 0 | 0 | 58 | 4 | 20.8 m |
+| EASY | 0.25 | 5.5 m | 0 | 0 | 56 | 2 | 21.5 m |
 
-All restores printed `ceil=1.019 (base=1.019)` — the target's `prof+0x6c` was
-never changed.
+Examples:
 
-**Causality gate: FAILED.** The plans committed at t=6.5–13.6 s, but the
-swaps landed at t=49.3–58.5 s, so no `ai lab swap:` is within 12 s of a
-matching `ai plan commit:`. The swaps come from the wider GT4 commit gate, not
-from a timely planner commit. Measured honestly: 12 m produced the most
-fighting (4 swaps, including car 0 at t=50.1) with 0 contact frames and the
-same lane-switch rate as 5 m; 5 m is the stock-safe default. The planner's
-pace deltas did not themselves create the swaps.
+```
+ai pass: car=2 rival=1 gap=19.8 v=22.2 window=12.2 k=0.55
+ai lab swap: t=48.9 car=4 passed=0 from=4 to=5
+ai lab swap: t=48.9 car=5 passed=1 from=5 to=4
+```
 
-90 s hero HARD vs field RUTHLESS (default 5 m): 6 swaps, 0 contact frames, 71
-lane switches; final order `[2,1,4,5,3,0]`.
+The commit gap can exceed the window because `lane_change` can also commit
+from GT4's own line/sector state; the window is the `nearby_follow` gate, not
+the only commit path. Contact is a hard abort: when contact follows a
+committed pass, `obj+0x44` and `obj+0x51` are cleared, `ai pass abort` is
+logged, and a 120-frame block prevents re-commit. No contact occurred in the
+four runs above, so the abort path was not exercised.
+
+Stock check: `--ai-lab-commit-m 0` and manual `5` both produced 2 swaps, 63
+lane switches, and order `[1,2,4,3,5,0]`. Vanilla A/B: 0 differing pixels, 0
+lab lines.
 
 ---
 
