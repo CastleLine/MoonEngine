@@ -150,10 +150,10 @@ opponent label before the descriptor is composed (`/tmp/one_make30.log`).
 
 ### Log layout
 
-CALC is a live five-line formula panel with substituted values, 248 px wide,
-12 px rows, 70% font; ACT is stacked below at x=6, y=136, same width, 66%
-font. Longest CALC line 45 chars, longest ACT 47; ACT bottom edge 202.
-Screenshot: `/tmp/lab_formula.png`.
+CALC is a live five-line formula panel with substituted values, 228 px wide,
+11 px rows, 70% font; brake prints the real `2*mu*g` divisor. ACT is stacked
+below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
+`/tmp/lab_formula2.png`; `ai calc:` lines in `/tmp/lab_formula2.log`.
 
 ## 6. Gate table
 

@@ -376,8 +376,8 @@ static void lab_act_from_aware(race_game *g)
 }
 
 /* Both lab panels: one column, 248 px wide, 12 px rows, smaller font. */
-#define LAB_LOG_LINE_H 12.f
-#define LAB_LOG_PANEL_W 248.f
+#define LAB_LOG_LINE_H 11.f
+#define LAB_LOG_PANEL_W 228.f
 #define LAB_CALC_PANEL_H (5.f * LAB_LOG_LINE_H + 6.f)
 #define LAB_ACT_PANEL_H (5.f * LAB_LOG_LINE_H + 6.f)
 #define LAB_ACT_Y (64.f + LAB_CALC_PANEL_H + 6.f)
@@ -419,7 +419,7 @@ static void draw_lab_calc(race_game *g, double dt)
     snprintf(line[0], sizeof line[0], "v=sqrt(mu*g*R)=sqrt(%.2f*9.81*%.0f)=%.1f m/s", mu,
              c->radius, v);
     snprintf(line[1], sizeof line[1], "brake=v^2/(2*mu*g)=%.1f^2/%.1f=%.0f m", v,
-             mu * 9.81f, brake_at);
+             2.f * mu * 9.81f, brake_at);
     if (ttc >= 0.f)
         snprintf(line[2], sizeof line[2], "ttc=gap/closing=%.1f/%.2f=%.0f s", gap, closing, ttc);
     else
