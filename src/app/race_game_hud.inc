@@ -1,6 +1,7 @@
 #include "hud_font.h"
 
 static char lab_see_line[96];
+static unsigned lab_pass_hold[MOON_MAX_CARS];
 #include "race_hud_oil.h"
 /* the display's car icon (RaceDisplay +0x2D14): func_003A6678 draws the
    car's 96x64 picture (func_004997B0 2, 0x60, 0x40), CarIconMaker's first
@@ -1053,6 +1054,7 @@ static void lab_ai_plans(race_game *g)
             intent_window[i] = 0.f;
             plan_base_ceil[i] = 0.f;
             plan_commit_logged[i] = 0;
+            lab_pass_hold[i] = 0;
         }
         pace_print_sec = ~0u;
     }
@@ -1304,8 +1306,8 @@ static void lab_ai_plans(race_game *g)
                             gt4_race_run_ai_intent_clear(g->run, id);
                             gt4_ai_abort_pass(car);
                             intent_active[id] = 0;
-                            intent_cooldown[id] = frame + 120u;
-                            plan_cooldown[id] = frame + 120u;
+                            intent_cooldown[id] = frame + 360u;
+                            plan_cooldown[id] = frame + 360u;
                         } else if (target != intent_rival[id] || gap > intent_window[id] * 1.6f ||
                                    frame > intent_until[id] ||
                                    (pos > 0 && pos != plan_start_pos[id])) {
@@ -1315,26 +1317,46 @@ static void lab_ai_plans(race_game *g)
                                     (double)intent_window[id]);
                             gt4_race_run_ai_intent_clear(g->run, id);
                             intent_active[id] = 0;
-                            intent_cooldown[id] = frame + 30u;
+                            intent_cooldown[id] = frame + 360u;
                         }
-                    } else if (race_game_ai_lab_all() < 0 && g->ai_difficulty != 0 &&
-                               id != 0 && id < gt4_race_run_cars(g->run) &&
-                               frame >= intent_cooldown[id] && c->decision == GT4_AI_OVERTAKE &&
-                               c->closing > 0.f && target >= 0 && target < g_lab_aware.n &&
-                               gap < w) {
-                        uint32_t tc = g_lab_aware.car[target].car;
-                        int rival_player = tc ? (int)GT4_U8(tc + CAR_PLAYER) : 0;
-                        gt4_race_run_ai_intent(g->run, id, rival_player);
-                        intent_active[id] = 1;
-                        intent_rival[id] = target;
-                        intent_start_line[id] = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c) : -1;
-                        intent_moved[id] = 0;
-                        intent_last_why[id] = -1;
-                        intent_until[id] = frame + 240u;
-                        intent_window[id] = w;
-                        fprintf(stderr,
-                                "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=set\n", id,
-                                rival_player, (double)gap, (double)w);
+                    } else if ((race_game_ai_lab_all() >= 0 ||
+                                (g->ai_difficulty != 0 && id != 0)) &&
+                               id < gt4_race_run_cars(g->run) &&
+                               c->decision == GT4_AI_OVERTAKE && c->closing > 0.f &&
+                               target >= 0 && target < g_lab_aware.n) {
+                        float catch_t = c->closing > .1f ? gap / c->closing : 99.f;
+                        float floor_clear = 1.2f + .15f * (float)g->lab_aggression;
+                        float side_clear = fmaxf(c->clear_l, c->clear_r);
+                        const char *why = NULL;
+                        if (frame < intent_cooldown[id] || frame < lab_pass_hold[id])
+                            why = "cooldown";
+                        else if (catch_t >= 2.5f)
+                            why = "pace";
+                        else if (side_clear < floor_clear + 1.5f)
+                            why = "room";
+                        else if (gap >= w)
+                            why = "window";
+                        if (why) {
+                            static const char *last[MOON_MAX_CARS];
+                            if (last[id] != why) {
+                                last[id] = why;
+                                fprintf(stderr, "ai hold: car=%d why=%s\n", id, why);
+                            }
+                        } else {
+                            uint32_t tc = g_lab_aware.car[target].car;
+                            int rival_player = tc ? (int)GT4_U8(tc + CAR_PLAYER) : 0;
+                            gt4_race_run_ai_intent(g->run, id, rival_player);
+                            intent_active[id] = 1;
+                            intent_rival[id] = target;
+                            intent_start_line[id] = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c) : -1;
+                            intent_moved[id] = 0;
+                            intent_last_why[id] = -1;
+                            intent_until[id] = frame + 240u;
+                            intent_window[id] = w;
+                            fprintf(stderr,
+                                    "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=set\n",
+                                    id, rival_player, (double)gap, (double)w);
+                        }
                     }
                 }
                 if (g_lab_aware.contact && plan_commit_logged[id]) {
@@ -1374,7 +1396,7 @@ static void lab_ai_plans(race_game *g)
                         fprintf(stderr, "ai pass abort: car=%d reason=contact t=%.1f\n", id,
                                 (double)frame / 60.0);
                         gt4_ai_abort_pass(car);
-                        plan_cooldown[id] = frame + 120u;
+                        plan_cooldown[id] = frame + 360u;
                     }
                     fprintf(stderr, "ai plan restore: car=%d ceil=%.3f (base=%.3f)\n",
                             plan_target[id], (double)cur, (double)plan_base_ceil[id]);
@@ -1384,7 +1406,8 @@ static void lab_ai_plans(race_game *g)
                     gap = c->gap;
                 }
             }
-            if (!plan_active[id] && frame >= plan_cooldown[id] && target >= 0 &&
+            if (!plan_active[id] && frame >= plan_cooldown[id] &&
+                frame >= lab_pass_hold[id] && target >= 0 &&
                 target < g_lab_aware.n) {
                 delta = avg - pace_avg[target];
                 if (delta < -.15f && gap < 40.f &&
@@ -1443,10 +1466,19 @@ static void draw_ai_lab(race_game *g, double dt)
             for (int i = 0; i < cars && i < MOON_MAX_CARS; i++) {
                 uint32_t car = gt4_race_run_car(g->run, i);
                 int pos = car ? (int)GT4_U8(car + CAR_FIELD_POSITION) : 0;
-                if (pos > 0 && swap_prev[i] > 0 && pos != swap_prev[i])
+                if (pos > 0 && swap_prev[i] > 0 && pos != swap_prev[i]) {
                     fprintf(stderr, "ai lab swap: t=%.1f car=%d passed=%d from=%d to=%d\n",
                             (double)gt4_race_run_frames(g->run) / 60.0, i, pos < swap_prev[i],
                             swap_prev[i], pos);
+                    if (pos < swap_prev[i]) {
+                        lab_pass_hold[i] = gt4_race_run_frames(g->run) + 240u;
+                        {
+                            uint32_t sc = gt4_race_run_car(g->run, i);
+                            if (sc)
+                                gt4_ai_set_lab_commit_hold((int)GT4_U8(sc + CAR_PLAYER), 240);
+                        }
+                    }
+                }
                 if (pos > 0)
                     swap_prev[i] = pos;
             }

@@ -31,6 +31,7 @@ static float lab_pace[16] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f
 static float lab_pace_override; /* 0 = off; else every car uses this */
 static float lab_commit_t[16];
 static int lab_commit_block[16];
+static int lab_commit_hold[16];
 static float lab_speed[16];
 static float lab_speed_hist[16][4];
 static int lab_speed_i[16], lab_speed_n[16];
@@ -73,6 +74,7 @@ void gt4_ai_reset_lab_commit(void)
     for (int i = 0; i < 16; i++) {
         lab_commit_t[i] = 0.f;
         lab_commit_block[i] = 0;
+        lab_commit_hold[i] = 0;
         lab_speed[i] = 0.f;
         lab_speed_hist[i][0] = lab_speed_hist[i][1] = lab_speed_hist[i][2] =
             lab_speed_hist[i][3] = 0.f;
@@ -91,7 +93,13 @@ void gt4_ai_abort_pass(uint32_t car)
     GT4_U8(obj + 0x51) = 0;
     player = (int)GT4_U8(car + CAR_PLAYER);
     if (player >= 0 && player < 16)
-        lab_commit_block[player] = 120;
+        lab_commit_block[player] = 360;
+}
+
+void gt4_ai_set_lab_commit_hold(int player, int frames)
+{
+    if (player >= 0 && player < 16)
+        lab_commit_hold[player] = frames > 0 ? frames : 0;
 }
 
 static float lab_commit_window(uint32_t car)
@@ -103,7 +111,7 @@ static float lab_commit_window(uint32_t car)
     player = (int)GT4_U8(car + CAR_PLAYER);
     if (player < 0 || player >= 16)
         player = 0;
-    if (lab_commit_block[player] > 0)
+    if (lab_commit_block[player] > 0 || lab_commit_hold[player] > 0)
         return 0.f;
     if (lab_commit_manual >= 0)
         return lab_commit_manual ? (float)lab_commit_manual : 5.0f;
@@ -973,6 +981,8 @@ int gt4_ai_model(uint32_t obj)
             float dist = GT4_F32(car + CAR_FIELD_COURSE_DISTANCE);
             if (lab_commit_block[player] > 0)
                 lab_commit_block[player]--;
+            if (lab_commit_hold[player] > 0)
+                lab_commit_hold[player]--;
             lab_speed_i[player] = (lab_speed_i[player] + 1) % 4;
             lab_speed_hist[player][lab_speed_i[player]] = dist;
             if (lab_speed_n[player] < 4)

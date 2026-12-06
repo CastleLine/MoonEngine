@@ -1428,34 +1428,19 @@ VANILLA A/B: 0 differing pixels, 0 lab lines.
 - `obj+0x30` and `ai_pass` were verified dead by source grep at HEAD
   `5a8b319`; no runtime trace was taken because neither is reachable.
 
-## D.13 Difficulty target-speed lever (final)
+## D.13 Selective ruthless commitment (final)
 
-`section_speed()` (`src/core/physics/ai.c:2405`) builds the target from the
-line section (`2412`), surface/radius (`2414`), tyre grip (`2420-2429`),
-radius/banking (`2445-2454`), `prof+0x70`/`prof+0x74` (`2455-2461`), skill
-`obj+0xb8`, base `prof+8`, trim `prof+4` (`2462-2466`), then
-`v = trim * f + base` (`2490`), capped by `params+0xfd8` and the 20 km/h floor
-(`2491-2495`). The final target is stored at `OF(0x28)` (`2524`, `2551`) and
-read as `target = OF(0x28)` (`1648`).
+Lab pass-intent gates: catch `gap/closing < 2.5 s` (pace), chosen-side
+clearance `>= 1.2 + 0.15*aggression + 1.5 m` (room), `gap < window` (window),
+and cooldown 4 s after a completed pass / 6 s after an abort (cooldown). Each
+refusal prints `ai hold: car=%d why=%s`.
 
-The lab-only multiplier is `v = v * lab_pace_for(car);` at `2490`;
-`--ai-lab-pace` remains a manual override. Clean leader, car 1, R34,
-one-make, Tsukuba, 120 s:
-
-| mult | lap |
-|---|---|
-| 0.90 | 67.48 |
-| 0.95 | 66.16 |
-| 1.00 | 65.08 |
-| 1.05 | 64.63 |
-| 1.10 | 67.39 |
-
-Final ladder: easy 0.90, medium 0.95, hard 1.00, ruthless 1.05; vanilla 1.00.
-Ruthless commit t: 0.85 (hard 0.95, medium 0.85, easy 0.75). The 0.85 vs 0.75
-trial: 0.85 = 54 swaps, hero 65.39–68.31, field 69.31–74.71; 0.75 = 80 swaps,
-hero 67.89–70.59, field 69.48–75.31; both contact 0; 0.85 picked.
-
-Five-mode table (240 s, all cars one mode, R34 one-make, defence ON):
+All-ruthless 240 s, one-make R34, defence ON: 46 swaps (down from 54),
+contact 0; field 69.23–74.73 s, hero 67.39–68.79 s. Hard: 64.33–66.21 s, 0
+swaps. Ruthless is still slower than hard: the gates cut lab intents to 7, but
+GT4's own `nearby_follow` commit still produces 46 position changes; the
+traffic/defence cost exceeds the 1.05 pace gain. The breaking mode is ruthless
+field.
 
 | mode | opponent laps (1–5) | hero car 0 | swaps | contact |
 |---|---|---|---|---|
@@ -1463,13 +1448,8 @@ Five-mode table (240 s, all cars one mode, R34 one-make, defence ON):
 | easy | 70.59–72.69 | 74.98–75.09 | 0 | 0 |
 | medium | 66.79–68.43 | 69.50–70.84 | 0 | 0 |
 | hard | 64.33–66.21 | 66.36–67.21 | 0 | 0 |
-| ruthless | 69.31–74.71 | 65.39–68.31 | 54 | 0 |
+| ruthless | 69.23–74.73 | 67.39–68.79 | 46 | 0 |
 
-The table is not monotonic: ruthless field cars are slower than hard/vanilla
-because the 0.85 commit window still yields 54 swaps and defence/traffic costs
-more than the 1.05 pace gain. Ruthless hero car 0 is the fastest single car
-(65.39–68.31). Hero-vs-field (hero ruthless, field hard, 240 s): hero swaps 0;
-hero laps 66.11 / 65.09 / 64.73; field 64.09–66.16; contact 0.
-
-Vanilla unchanged: 64.50–66.43 before and after (same all-mode/one-make
-conditions). Linux MoonEngine green; vanilla A/B 0 pixels / 0 lab lines.
+Hero-vs-field (hero ruthless, field hard, 240 s): hero swaps 0; hero laps
+68.64 / 65.04 / 64.39; field 64.44–66.18; contact 0. Vanilla unchanged
+64.50–66.43; A/B 0 pixels / 0 lab lines.
