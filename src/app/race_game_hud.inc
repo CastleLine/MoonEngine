@@ -510,17 +510,32 @@ static void draw_intent_trails(race_game *g)
 {
     enum { INTENT_POINTS = 30 };
     static unsigned last_sec = ~0u, last_ribbon_sec = ~0u;
+    static const gt4_race_run *sm_run;
+    static float sm_f[MOON_MAX_CARS], sm_s[MOON_MAX_CARS];
+    static float sm_px[MOON_MAX_CARS], sm_py[MOON_MAX_CARS];
+    static int sm_ok[MOON_MAX_CARS], sm_scr[MOON_MAX_CARS];
+    static float sm_max, sm_sum, sm_avg30;
+    static int sm_n;
     int trails = 0, count[6] = {0};
     unsigned sec;
     if (!g || !g->run || !g->view || g->ai_lab_view != AI_LAB_TOP_VIEW)
         return;
     sec = gt4_race_run_frames(g->run) / 60u;
+    if (sm_run != g->run) {
+        sm_run = g->run;
+        for (int i = 0; i < MOON_MAX_CARS; i++)
+            sm_ok[i] = sm_scr[i] = 0;
+        sm_max = sm_sum = sm_avg30 = 0.f;
+        sm_n = 0;
+    }
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
         float dx, dz, dist, ux, uz, len = 0.f, ex = 0.f, ez = 0.f;
         float sx, sz, pts[INTENT_POINTS][2];
         int ok[INTENT_POINTS] = {0}, drawn = 0, end_ok = 0, off = 0;
         float end_px = -1.f, end_py = -1.f, start_px = 0.f, start_py = 0.f;
+        float raw_len = 0.f, smooth_len = 0.f, step_px = 0.f;
+        float spx = 0.f, spy = 0.f;
         uint8_t col[4];
         if (!c->present)
             continue;
@@ -558,24 +573,104 @@ static void draw_intent_trails(race_game *g)
         }
         if (!end_ok)
             continue;
-        for (int k = 0; k < INTENT_POINTS; k++) {
-            float t = (float)k / (float)(INTENT_POINTS - 1);
-            float wx = sx + (ex - sx) * t;
-            float wz = sz + (ez - sz) * t;
-            float px, py, dep;
-            if (!race_view_world_to_screen(g->view, (float[3]){wx, c->y + .4f, wz}, &px, &py,
-                                           &dep) ||
-                px < 0.f || px >= 640.f || py < 0.f || py >= 448.f) {
-                off++;
+        {
+            int id = c->id;
+            float raw_ex = ex, raw_ez = ez;
+            float sdep, step = 0.f;
+            int sok, snapped = 0;
+            if (id < 0 || id >= MOON_MAX_CARS)
                 continue;
+            {
+                /* Store the end point in the car's own frame so car motion and
+                   yaw do not enter the smoothing; only predictor jitter does. */
+                float fx = sinf(c->heading), fz = cosf(c->heading);
+                float rx = cosf(c->heading), rz = -sinf(c->heading);
+                float rf = (raw_ex - c->x) * fx + (raw_ez - c->z) * fz;
+                float rs = (raw_ex - c->x) * rx + (raw_ez - c->z) * rz;
+                if (!sm_ok[id]) {
+                    sm_f[id] = rf;
+                    sm_s[id] = rs;
+                    sm_ok[id] = 1;
+                } else {
+                    float ddf = rf - sm_f[id], dds = rs - sm_s[id];
+                    float dd = sqrtf(ddf * ddf + dds * dds);
+                    if (dd > 25.f) {
+                        sm_f[id] = rf; /* car switch or teleport */
+                        sm_s[id] = rs;
+                        snapped = 1;
+                    } else {
+                        sm_f[id] += ddf * .25f;
+                        sm_s[id] += dds * .25f;
+                    }
+                }
+                ex = c->x + fx * sm_f[id] + rx * sm_s[id];
+                ez = c->z + fz * sm_f[id] + rz * sm_s[id];
             }
-            pts[k][0] = px;
-            pts[k][1] = py;
-            ok[k] = 1;
-            if (k == 0) {
-                start_px = px;
-                start_py = py;
+            sok = race_view_world_to_screen(g->view, (float[3]){ex, c->y + .4f, ez}, &spx, &spy,
+                                            &sdep) &&
+                  spx >= 0.f && spx < 640.f && spy >= 0.f && spy < 448.f;
+            if (!sok) {
+                float fx = sinf(c->heading), fz = cosf(c->heading);
+                float rx = cosf(c->heading), rz = -sinf(c->heading);
+                sm_f[id] = (raw_ex - c->x) * fx + (raw_ez - c->z) * fz;
+                sm_s[id] = (raw_ex - c->x) * rx + (raw_ez - c->z) * rz;
+                ex = raw_ex;
+                ez = raw_ez;
+                spx = end_px;
+                spy = end_py;
+                snapped = 1;
             }
+            smooth_len = sqrtf((ex - c->x) * (ex - c->x) + (ez - c->z) * (ez - c->z));
+            if (sm_scr[id]) {
+                /* slew-limit the drawn tip to 1.8 px a frame; the stored world
+                   point keeps its 0.25 smoothing for the length/next frame */
+                float ddx = spx - sm_px[id], ddy = spy - sm_py[id];
+                float dd = sqrtf(ddx * ddx + ddy * ddy);
+                if (dd > 1.8f) {
+                    spx = sm_px[id] + ddx / dd * 1.8f;
+                    spy = sm_py[id] + ddy / dd * 1.8f;
+                }
+            }
+            if (sm_scr[id]) {
+                float sdx = spx - sm_px[id], sdy = spy - sm_py[id];
+                if (snapped) {
+                    /* a teleport/edge snap is not frame-to-frame jitter */
+                    sm_sum = 0.f;
+                    sm_n = 0;
+                    step = 0.f;
+                } else {
+                    step = sqrtf(sdx * sdx + sdy * sdy);
+                    if (step > sm_max)
+                        sm_max = step;
+                    sm_sum += step;
+                    if (++sm_n >= 30) {
+                        sm_avg30 = sm_sum / (float)sm_n;
+                        sm_sum = 0.f;
+                        sm_n = 0;
+                    }
+                }
+            }
+            sm_px[id] = spx;
+            sm_py[id] = spy;
+            sm_scr[id] = 1;
+            raw_len = len;
+            step_px = step;
+        }
+        {
+            float nsx, nsy, ndep;
+            if (!race_view_world_to_screen(g->view, (float[3]){sx, c->y + .4f, sz}, &nsx, &nsy,
+                                           &ndep) ||
+                nsx < 0.f || nsx >= 640.f || nsy < 0.f || nsy >= 448.f)
+                continue;
+            start_px = nsx;
+            start_py = nsy;
+            for (int k = 0; k < INTENT_POINTS; k++) {
+                float t = (float)k / (float)(INTENT_POINTS - 1);
+                pts[k][0] = nsx + (spx - nsx) * t;
+                pts[k][1] = nsy + (spy - nsy) * t;
+                ok[k] = 1;
+            }
+            off = 0;
         }
         if (off > INTENT_POINTS / 2)
             continue;
@@ -629,6 +724,11 @@ static void draw_intent_trails(race_game *g)
                 fprintf(stderr,
                         "ai intent band: w0=%.1f w1=%.1f core=%.1f alpha=%d len_m=%.1f\n",
                         16.f, 16.f - 10.f / (float)(INTENT_POINTS - 1), 6.4f, 110, len);
+                fprintf(stderr,
+                        "ai intent smooth: car=%d raw_len=%.1f smooth_len=%.1f step_px=%.2f\n",
+                        c->id, raw_len, smooth_len, step_px);
+                fprintf(stderr, "ai intent smooth max: car=%d max=%.2f avg30=%.2f\n", c->id,
+                        sm_max, sm_avg30);
             }
         }
     }
