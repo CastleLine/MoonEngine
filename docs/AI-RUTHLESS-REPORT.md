@@ -157,14 +157,13 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-The intent trail now uses only `ai_predict`'s point: 8 samples linearly from
-the car to `pred_x/pred_z`, 2.5 px dashed segments (2 on / 1 off), 8 px end
-cross (`src/app/race_game_hud.inc:467-590`). At the required 18 m top view
-the proof frame `/tmp/intent3.png` drew **0 trails**: the predictor point was
-~71 m ahead and 7 of 8 samples were off-screen, so rule 3 skipped the whole
-trail (`ai intent: trails=0`, `ai intent proj: ... off=7 end=0` in
-`/tmp/intent3.log`). This is the measured result at 18 m; the trail is not
-visible on the asphalt there.
+The intent trail keeps `ai_predict`'s direction but clips it: first 15 m,
+then 8 m if the 15 m end is outside the frame, 8 samples, 2.5 px dashed
+segments (2 on / 1 off), 8 px end cross
+(`src/app/race_game_hud.inc:467-610`). The 20 s 18 m proof
+`/tmp/intent4.png` drew 1 trail, `OVERTAKE` green, with the clipped 8 m end at
+`end_px=139 end_py=66`; `ai intent: trails=1 ... overtake=1` at frame 1200
+(`/tmp/intent4.log`). The trail runs forward of the car on the asphalt.
 
 ## 6. Gate table
 
