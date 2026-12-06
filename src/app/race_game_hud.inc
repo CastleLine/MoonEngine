@@ -594,6 +594,17 @@ static void draw_intent_trails(race_game *g, double dt)
     if (!g || !g->run || !g->view || g->ai_lab_view != AI_LAB_TOP_VIEW)
         return;
     line = race_view_assist_line(g->view);
+    if (getenv("MOON_AI_LAB_TRACE")) {
+        static unsigned gate_sec = ~0u;
+        unsigned gs = gt4_race_run_frames(g->run) / 60u;
+        if (gs != gate_sec) {
+            gate_sec = gs;
+            fprintf(stderr,
+                    "ai path gate: view_line=%p count=%d aware_n=%d run=%p top=%d\n",
+                    (const void *)line, line ? line->count : 0, g_lab_aware.n, (void *)g->run,
+                    g->ai_lab_view == AI_LAB_TOP_VIEW);
+        }
+    }
     if (!line || line->count < 2)
         return;
     sec = gt4_race_run_frames(g->run) / 60u;
