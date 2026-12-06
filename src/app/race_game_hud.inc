@@ -793,8 +793,9 @@ static void draw_intent_trails(race_game *g, double dt)
     }
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
-        int id = c->id, near, a, b;
+        int id = c->id, near, a, b, p0ok = 0;
         float t0x, t0z, t1x, t1z, turn, target, off, curve = 0.f, len = 0.f, start_m = 0.f;
+        float p0sx = 0.f, p0sy = 0.f;
         float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
         int np, nn;
         uint8_t col[4];
@@ -808,7 +809,7 @@ static void draw_intent_trails(race_game *g, double dt)
                 float dx = line->points[near][0] - c->x;
                 float dz = line->points[near][2] - c->z;
                 start_m = dx * hx + dz * hz;
-                if (start_m >= 3.5f)
+                if (start_m >= 1.2f)
                     break;
                 near = (near + 1) % line->count;
             }
@@ -835,8 +836,31 @@ static void draw_intent_trails(race_game *g, double dt)
         }
         off = path_off[id];
         intent_colour(c->decision, col);
-        np = path_build(g->view, line, near, off, 90.f, pts, PATH_POINTS, &len, &curve);
-        nn = path_build(g->view, line, near, 0.f, 60.f, npts, NORMAL_POINTS, NULL, NULL);
+        {
+            float hx = sinf(c->heading), hz = cosf(c->heading);
+            float nwx = c->x + hx * 1.2f, nwz = c->z + hz * 1.2f, ndep;
+            p0ok = race_view_world_to_screen(g->view, (float[3]){nwx, c->y + .4f, nwz}, &p0sx,
+                                             &p0sy, &ndep);
+        }
+        np = path_build(g->view, line, near, off, 90.f, pts, PATH_POINTS - 1, &len, &curve);
+        nn = path_build(g->view, line, near, 0.f, 60.f, npts, NORMAL_POINTS - 1, NULL, NULL);
+        if (p0ok) {
+            if (np > 0) {
+                memmove(&pts[1], &pts[0], (size_t)np * sizeof pts[0]);
+                len += 0.2f;
+            }
+            pts[0][0] = p0sx;
+            pts[0][1] = p0sy;
+            np++;
+            start_m = 1.2f;
+        }
+        if (p0ok) {
+            if (nn > 0)
+                memmove(&npts[1], &npts[0], (size_t)nn * sizeof npts[0]);
+            npts[0][0] = p0sx;
+            npts[0][1] = p0sy;
+            nn++;
+        }
         if (nn >= 2) {
             uint8_t white[4] = {255, 255, 255, 90};
             plat_draw_band((const float (*)[2])npts, nn, 4.f, 2.f, white);
@@ -871,13 +895,25 @@ static void draw_intent_trails(race_game *g, double dt)
         }
         if (np >= 2) {
             uint8_t band[4] = {col[0], col[1], col[2], 150};
+            {
+                float hx = sinf(c->heading), hz = cosf(c->heading);
+                float nwx = c->x + hx * 1.f, nwz = c->z + hz * 1.f;
+                float npx, npy, ndep;
+                if (race_view_world_to_screen(g->view,
+                                              (float[3]){nwx, c->y + .4f, nwz}, &npx, &npy,
+                                              &ndep)) {
+                    float conn[2][2] = {{npx, npy}, {pts[0][0], pts[0][1]}};
+                    uint8_t cc[4] = {col[0], col[1], col[2], 150};
+                    plat_draw_band((const float (*)[2])conn, 2, 2.f, 2.f, cc);
+                }
+            }
             plat_draw_band((const float (*)[2])pts, np, 12.f, 7.f, band);
             if (getenv("MOON_AI_LAB_TRACE") && (int)sec != path_last_sec[id]) {
                 path_last_sec[id] = (int)sec;
                 fprintf(stderr, "ai path: car=%d dec=%s off=%.1f m pts=%d len=%.1f curve=%.2f\n",
                         id, dec_name[c->decision >= 0 && c->decision < 6 ? c->decision : 0], off,
                         np, len, curve);
-                fprintf(stderr, "ai path start: car=%d start_m=%.1f (>=3.5)\n", id,
+                fprintf(stderr, "ai path start: car=%d start_m=%.1f (>=1.2)\n", id,
                         (double)start_m);
             }
         }

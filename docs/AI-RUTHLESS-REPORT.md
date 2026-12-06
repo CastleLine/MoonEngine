@@ -175,8 +175,8 @@ drawn with Barlow Condensed baked at 1.5x (21 px and 16 px, 109440 and 69120
 bytes) and scaled to 14/11 logical px via `hud_font_draw`
 (`src/app/hud_font.c`, `src/app/race_game_hud.inc:379-628`). Measured widest
 rows: telemetry 91 px, decision 167 px against 280; the decision path and
-thin line now start >=3.5 m ahead of the car. `/tmp/path6.png`,
-`/tmp/path6.mp4` (6.0 s 960x540), vanilla A/B 0 pixels.
+thin line now start at 1.2 m ahead with a 2 px nose connector.
+`/tmp/path7.png`, `/tmp/path7.mp4` (6.0 s 960x540), vanilla A/B 0 pixels.
 
 ## 6. Gate table
 
