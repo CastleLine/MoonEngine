@@ -7,6 +7,7 @@
 #include "course_gadget.h"
 #include "driver_pose.h"
 #include "photo_mode.h"
+#include "assist_line.h"
 typedef struct race_view race_view;
 race_view *race_view_open(const char *disc);
 void race_view_close(race_view *v);
@@ -121,6 +122,8 @@ void race_view_set_assist_source(race_view *v, uint32_t lines, int index);
 /* The line built from the AI course line, cached one course at a time.
    speed_kmh is the player's live speed; it only repaints the ribbon. */
 int race_view_set_assist_line(race_view *v, const char *course, int on, float speed_kmh);
+/* The built assist line, or NULL before it is ready. Read only. */
+const gt4_assist_line *race_view_assist_line(const race_view *v);
 /* --ai-lab: keep the last 600 poses of the player's car and draw them as a
    fading ribbon. Off drops the trail and frees nothing until close. */
 void race_view_set_breadcrumb(race_view *v, int on);

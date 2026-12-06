@@ -157,12 +157,13 @@ below at x=6, y=131, same width, 66% font; ACT bottom edge 192. Screenshot:
 
 ### Forward intent trails
 
-The intent ribbon is now one platform triangle-strip band per layer:
-`plat_draw_band` (`src/platform/sdl/video_gl.c:1629`) draws 24 points with
-miter joins clamped to 2x width, 16->6 px alpha 150 plus a 6->2.4 px alpha 220
-core, and one arrowhead quad (`src/app/race_game_hud.inc:671-690`). Proof
-`/tmp/intent9.png` logs `ai intent band2: n=24 w0=16.0 w1=6.0 draw_calls=1`;
-`/tmp/intent9.mp4` is 6.0 s 960x540. Normal HUD A/B stayed at 0 differing
+The top camera now draws a road-following decision path from the game's own
+assist line (`race_view_assist_line`, sampled by `path_build`) plus a white
+normal line and a fading rear history trail; each car's 90 m path is offset by
+its decision (+2.4/-2.4 m OVERTAKE, -1.8 m DEFEND inside, +0.6 m FOLLOW) and
+smoothed over 0.25 s (`src/app/race_game_hud.inc:506-700`). Proof
+`/tmp/path1.png`: `ai path: car=3 dec=OVERTAKE off=2.3 m pts=33 len=90.9
+curve=1.26`; `/tmp/path1.mp4` is 6.0 s 960x540. Vanilla A/B: 0 differing
 pixels.
 
 ## 6. Gate table

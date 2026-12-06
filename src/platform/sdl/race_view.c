@@ -1580,6 +1580,11 @@ void race_view_set_assist_source(race_view *v, uint32_t lines, int index)
     v->assist_index = index;
 }
 
+const gt4_assist_line *race_view_assist_line(const race_view *v)
+{
+    return v && v->assist_mesh ? &v->assist : NULL;
+}
+
 /* Repaint only when the speed moved enough to matter, at most every 50 ms:
    the gradient is a function of the live speed, not of the frame rate. */
 static void assist_paint(race_view *v, float speed_kmh)
