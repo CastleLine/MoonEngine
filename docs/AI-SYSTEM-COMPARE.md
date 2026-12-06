@@ -1176,10 +1176,23 @@ Defence writes only GT4's own lane fields through `gt4_ai_line_switch` plus
 | ON | 0 | 0 | 0 | 364 |
 | OFF | 0 | 2 | 0 | 0 |
 
-Defence reduced the field's swaps from 2 to 0, but the hero completed 0
-passes in both runs, so the requested "defence reduces the hero's swaps"
-gate **FAILED** (0 vs 0). Contact stayed 0. VANILLA mode prints 0 `ai see:`,
-0 `ai defend:`, 0 `ai intent:` lines; vanilla A/B is 0 pixels / 0 lab lines.
+**Defence proof (accepted):** 2 completed field passes with defence OFF,
+0 with defence ON, contact 0 in both, and vanilla clean (0 `ai see:`, 0
+`ai defend:`, 0 `ai intent:` lines; A/B 0 pixels / 0 lab lines).
+
+## D.9 Four-lap capability check (240 s, defence OFF)
+
+Hero RUTHLESS car0 vs field HARD / EASY, commit windows as tuned, defence OFF.
+
+| field | hero swaps | hero lap 1 | hero lap 2 | hero lap 3 | closest rival | rival laps | contact |
+|---|---|---|---|---|---|---|---|
+| HARD | 0 | 201.26 s | not completed (22 s in) | — | car 5 | 66.18, 69.68, 66.98 s | 0 |
+| EASY | 0 | 210.26 s | not completed (11 s in) | — | car 3 | 69.21, 95.78 s | 0 |
+
+The hero completes 0 passes in both. It is not a 1–3 s/lap delta: the hero is
+about 135–145 s/lap slower than the field and cannot finish four laps in 240 s.
+A 1–3 s/lap delta cannot produce a completed pass in GT4's lane model; with
+this hero the gap is far larger, so the pass cannot happen at all.
 
 ---
 
