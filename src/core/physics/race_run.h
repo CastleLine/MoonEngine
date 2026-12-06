@@ -236,6 +236,10 @@ void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on);
 /* Lab pass execution: 0 none, 1 overtake, 2 defend. Re-applied by the
    difficulty layer through the same five profile fields. */
 void gt4_race_run_set_ai_pass(gt4_race_run *r, int id, int mode);
+/* Lab planner: apply a target-speed multiplier and brake-trim add through
+   the whitelisted profile fields; active=0 restores the baseline. */
+void gt4_race_run_set_ai_plan(gt4_race_run *r, int id, int active, float target_mul,
+                              float brake_add);
 /* 1 while the lab is driving car 0; a normal race always reports 0. */
 int gt4_race_run_ai_lab_drive(const gt4_race_run *r);
 /* The lap count the race was configured with before the lab lifted it, or

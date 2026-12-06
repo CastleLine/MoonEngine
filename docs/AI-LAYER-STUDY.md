@@ -165,3 +165,33 @@ ai lab swap: t=55.2 car=0 passed=1 from=5 to=4
 
 Only the whitelisted profile trims were raised (target speed and brake trim);
 the actual pass came from GT4's own `nearby_follow` -> `lane_change` path.
+
+## Planner experiment (lab only, whitelist only)
+
+Pace is a projected lap from each car's own course progress (falling back to
+rolling real lap times). Every 0.5 s a car with `delta = my_avg3 - ahead_avg3
+< -0.15 s`, `gap < 40 m`, and decision OVERTAKE/FOLLOW plans over two corners.
+While planned, only `prof+0x04` and `prof+0x00` are touched:
+
+```
+prof+0x04 *= 1 + min(0.06, -delta*0.06)
+prof+0x00 += min(0.03, -delta*0.03)
+```
+
+Tsukuba, 60 s, hero RUTHLESS vs field RUTHLESS, one-make R34:
+
+```
+ai plan: car=2 target=1 delta=-0.88 gap=20.4 side=right corners=2
+ai plan: car=3 target=2 delta=-1.66 gap=22.0 side=left corners=2
+ai plan: car=4 target=3 delta=-2.13 gap=21.1 side=right corners=2
+ai plan: car=5 target=4 delta=-1.25 gap=22.4 side=left corners=2
+ai plan: car=0 target=5 delta=-3.57 gap=21.4 side=right corners=2
+ai lab swap: t=58.3 car=3 passed=0 from=3 to=4
+ai lab swap: t=58.3 car=4 passed=1 from=4 to=3
+ai plan restore: car=3 target=1.14 brake=1.48
+ai plan restore: car=4 target=1.14 brake=1.48
+```
+
+The restore values are the pre-plan mode-scaled baseline (`prof+0x04=1.14`,
+`prof+0x00=1.48`); the plan is cleared on the swap. The physical lane move
+still comes from GT4's own `nearby_follow` -> `lane_change`.

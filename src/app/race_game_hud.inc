@@ -979,6 +979,163 @@ static void draw_intent_trails(race_game *g, double dt)
     }
 }
 
+/* Lab pace estimate and pass planner. Pace is a projected lap from each
+   car's own progress, or the rolling real lap times once they exist. */
+static void lab_ai_plans(race_game *g)
+{
+    static const gt4_race_run *plan_run;
+    static float prev_prog[MOON_MAX_CARS], inst[MOON_MAX_CARS], pace_avg[MOON_MAX_CARS];
+    static float last_lap[MOON_MAX_CARS], lap3[MOON_MAX_CARS][3];
+    static int l3n[MOON_MAX_CARS], last_lap_no[MOON_MAX_CARS];
+    static unsigned lap_frame[MOON_MAX_CARS];
+    static int plan_active[MOON_MAX_CARS], plan_target[MOON_MAX_CARS];
+    static int plan_corners[MOON_MAX_CARS], plan_start_pos[MOON_MAX_CARS];
+    static int plan_last_section[MOON_MAX_CARS];
+    static unsigned plan_expiry[MOON_MAX_CARS];
+    static float plan_tmul[MOON_MAX_CARS], plan_badd[MOON_MAX_CARS];
+    static unsigned pace_print_sec = ~0u, plan_last_frame = ~0u;
+    float course_len;
+    unsigned frame, sec;
+    if (!g || !g->run || !g->ai_lab || g_lab_aware.n <= 0)
+        return;
+    course_len = gt4_race_run_course_length(g->run);
+    if (!(course_len > 1.f))
+        return;
+    frame = gt4_race_run_frames(g->run);
+    sec = frame / 60u;
+    if (plan_run != g->run) {
+        plan_run = g->run;
+        for (int i = 0; i < MOON_MAX_CARS; i++) {
+            prev_prog[i] = -1.f;
+            inst[i] = 0.f;
+            pace_avg[i] = 0.f;
+            last_lap[i] = 0.f;
+            lap3[i][0] = lap3[i][1] = lap3[i][2] = 0.f;
+            l3n[i] = 0;
+            last_lap_no[i] = -1;
+            lap_frame[i] = 0;
+            plan_active[i] = 0;
+            plan_target[i] = -1;
+            plan_corners[i] = 0;
+            plan_start_pos[i] = 0;
+            plan_last_section[i] = -1;
+            plan_expiry[i] = 0;
+            plan_tmul[i] = 1.f;
+            plan_badd[i] = 0.f;
+        }
+        pace_print_sec = plan_last_frame = ~0u;
+    }
+    for (int i = 0; i < g_lab_aware.n; i++) {
+        const gt4_ai_car *c = &g_lab_aware.car[i];
+        uint32_t car;
+        int id = c->id, lap, sec_now;
+        float dprog, speed, proj, avg, disp;
+        if (!c->present || id < 0 || id >= MOON_MAX_CARS)
+            continue;
+        car = c->car;
+        dprog = prev_prog[id] >= 0.f ? c->progress - prev_prog[id] : 0.f;
+        prev_prog[id] = c->progress;
+        if (dprog > 0.f) {
+            speed = dprog * 60.f;
+            proj = course_len / speed;
+            if (inst[id] <= 0.f)
+                inst[id] = proj;
+            else
+                inst[id] += (proj - inst[id]) * .1f;
+        }
+        lap = car ? (int)(int16_t)GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT) : 0;
+        if (lap != last_lap_no[id]) {
+            if (last_lap_no[id] >= 0 && frame > lap_frame[id]) {
+                float t = (float)(frame - lap_frame[id]) / 60.f;
+                if (t > 1.f) {
+                    last_lap[id] = t;
+                    lap3[id][0] = lap3[id][1];
+                    lap3[id][1] = lap3[id][2];
+                    lap3[id][2] = t;
+                    if (l3n[id] < 3)
+                        l3n[id]++;
+                }
+            }
+            lap_frame[id] = frame;
+            last_lap_no[id] = lap;
+        }
+        disp = last_lap[id] > 0.f ? last_lap[id] : inst[id];
+        avg = inst[id];
+        if (l3n[id] > 0) {
+            avg = 0.f;
+            for (int k = 0; k < l3n[id]; k++)
+                avg += lap3[id][k];
+            avg /= (float)l3n[id];
+        }
+        pace_avg[id] = avg;
+        if (getenv("MOON_AI_LAB_TRACE") && sec != pace_print_sec) {
+            fprintf(stderr, "ai pace: car=%d lap=%.2f avg3=%.2f\n", id, (double)disp,
+                    (double)avg);
+        }
+        /* Planner runs twice a second, and every frame while a plan lives. */
+        sec_now = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1d) : 0;
+        if (frame % 30u == 0u || plan_active[id]) {
+            int target = c->ahead_id;
+            float delta = 0.f, gap = c->gap;
+            int pos = car ? (int)GT4_U8(car + CAR_FIELD_POSITION) : 0;
+            if (plan_active[id]) {
+                int abort = 0;
+                const char *why = NULL;
+                if (g_lab_aware.contact) {
+                    abort = 1;
+                    why = "contact";
+                } else if (pos > 0 && pos != plan_start_pos[id]) {
+                    abort = 1;
+                } else if (gap > 60.f) {
+                    abort = 1;
+                } else if (frame > plan_expiry[id]) {
+                    abort = 1;
+                } else if (target != plan_target[id]) {
+                    abort = 1;
+                } else if (sec_now != plan_last_section[id]) {
+                    plan_last_section[id] = sec_now;
+                    if (--plan_corners[id] <= 0)
+                        abort = 1;
+                }
+                if (abort) {
+                    if (why)
+                        fprintf(stderr, "ai plan abort: car=%d reason=%s\n", id, why);
+                    plan_active[id] = 0;
+                    gt4_race_run_set_ai_plan(g->run, id, 0, 1.f, 0.f);
+                } else if (target >= 0 && target < g_lab_aware.n) {
+                    delta = avg - pace_avg[target];
+                    gap = c->gap;
+                }
+            }
+            if (!plan_active[id] && target >= 0 && target < g_lab_aware.n) {
+                delta = avg - pace_avg[target];
+                if (delta < -.15f && gap < 40.f &&
+                    (c->decision == GT4_AI_OVERTAKE || c->decision == GT4_AI_FOLLOW)) {
+                    const char *side = c->clear_l > c->clear_r ? "left" : "right";
+                    plan_active[id] = 1;
+                    plan_target[id] = target;
+                    plan_corners[id] = 2;
+                    plan_start_pos[id] = pos;
+                    plan_last_section[id] = sec_now;
+                    plan_expiry[id] = frame + 8u * 60u;
+                    plan_tmul[id] = 1.f + fminf(.06f, -delta * .06f);
+                    plan_badd[id] = fminf(.03f, -delta * .03f);
+                    gt4_race_run_set_ai_plan(g->run, id, 1, plan_tmul[id], plan_badd[id]);
+                    fprintf(stderr,
+                            "ai plan: car=%d target=%d delta=%.2f gap=%.1f side=%s corners=%d\n",
+                            id, target, (double)delta, (double)gap, side, plan_corners[id]);
+                }
+            } else if (plan_active[id]) {
+                plan_tmul[id] = 1.f + fminf(.06f, fmaxf(0.f, -delta * .06f));
+                plan_badd[id] = fminf(.03f, fmaxf(0.f, -delta * .03f));
+                gt4_race_run_set_ai_plan(g->run, id, 1, plan_tmul[id], plan_badd[id]);
+            }
+        }
+    }
+    if (sec != pace_print_sec)
+        pace_print_sec = sec;
+}
+
 /* Stage 1 evidence and the panel/log overlays. The lap limit was lifted in
    gt4_race_run_set_ai_lab_drive; this logs the configured count and the
    live lap count once a race second, proving the field passes it without a
@@ -999,34 +1156,26 @@ static void draw_ai_lab(race_game *g, double dt)
             g->lab_contact_frames++;
         if (g->lab_act_on)
             lab_act_from_aware(g);
-        for (int i = 0; i < g_lab_aware.n; i++) {
-            const gt4_ai_car *c = &g_lab_aware.car[i];
-            int mode = 0;
-            if (!c->present || c->id != 0)
-                continue;
-            if (c->decision == GT4_AI_OVERTAKE && c->ahead_id >= 0 && c->gap >= 2.f &&
-                c->gap <= 14.f)
-                mode = 1;
-            else if (c->decision == GT4_AI_DEFEND && c->behind_id >= 0 &&
-                     c->behind_gap <= 14.f)
-                mode = 2;
-            gt4_race_run_set_ai_pass(g->run, c->id, mode);
-        }
+        lab_ai_plans(g);
         if (getenv("MOON_AI_LAB_TRACE")) {
             static const gt4_race_run *swap_run;
-            static int swap_prev;
-            uint32_t car0 = gt4_race_run_car(g->run, 0);
-            int pos = car0 ? (int)GT4_U8(car0 + CAR_FIELD_POSITION) : 0;
+            static int swap_prev[MOON_MAX_CARS];
+            int cars = gt4_race_run_cars(g->run);
             if (swap_run != g->run) {
                 swap_run = g->run;
-                swap_prev = 0;
+                for (int i = 0; i < MOON_MAX_CARS; i++)
+                    swap_prev[i] = 0;
             }
-            if (pos > 0 && swap_prev > 0 && pos != swap_prev)
-                fprintf(stderr, "ai lab swap: t=%.1f car=0 passed=%d from=%d to=%d\n",
-                        (double)gt4_race_run_frames(g->run) / 60.0, pos < swap_prev, swap_prev,
-                        pos);
-            if (pos > 0)
-                swap_prev = pos;
+            for (int i = 0; i < cars && i < MOON_MAX_CARS; i++) {
+                uint32_t car = gt4_race_run_car(g->run, i);
+                int pos = car ? (int)GT4_U8(car + CAR_FIELD_POSITION) : 0;
+                if (pos > 0 && swap_prev[i] > 0 && pos != swap_prev[i])
+                    fprintf(stderr, "ai lab swap: t=%.1f car=%d passed=%d from=%d to=%d\n",
+                            (double)gt4_race_run_frames(g->run) / 60.0, i, pos < swap_prev[i],
+                            swap_prev[i], pos);
+                if (pos > 0)
+                    swap_prev[i] = pos;
+            }
         }
     }
     {

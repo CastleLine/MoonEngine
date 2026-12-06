@@ -196,7 +196,9 @@ the real pass commit: `nearby_follow` sets want-to-pass only under 5 m, then
 `lane_change` holds a lane move 180 steps. The external steering write was
 removed. Whitelisted hero trims (target/brake) plus GT4's own lane change gave
 2 swaps in 60 s, hero RUTHLESS vs field EASY:
-`t=34.9 6->5`, `t=55.2 5->4`. Vanilla A/B 0 pixels.
+`t=34.9 6->5`, `t=55.2 5->4`. The pace planner also produced swaps in the
+equal RUTHLESS field: `t=58.3 car=3 3->4`, `car=4 4->3`, with restore
+`target=1.14 brake=1.48`. Vanilla A/B 0 pixels.
 
 ## 6. Gate table
 

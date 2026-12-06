@@ -194,6 +194,9 @@ struct gt4_race_run {
     int ai_diff_base_set[MOON_MAX_CARS];
     float ai_diff_base[MOON_MAX_CARS][5];
     int ai_pass[MOON_MAX_CARS]; /* 0 none, 1 overtake, 2 defend */
+    int ai_plan_active[MOON_MAX_CARS];
+    int ai_plan_was_active[MOON_MAX_CARS];
+    float ai_plan_tmul[MOON_MAX_CARS], ai_plan_badd[MOON_MAX_CARS];
     int ai_hero_profile_logged;
     unsigned frames;                /* display time since the start event, at 60 Hz */
     int aspec_points;               /* func_003C0FF8, computed after the entries start */
@@ -1479,12 +1482,27 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
                 extra = 1.05f;
         }
         want = r->ai_diff_base[id][k] * m[k] * extra;
+        if (r->ai_plan_active[id]) {
+            /* planner: whitelisted target speed (+0x04) and brake trim (+0x00) */
+            if (k == 4)
+                want = r->ai_diff_base[id][k] * m[k] * extra * r->ai_plan_tmul[id];
+            else if (k == 1)
+                want = r->ai_diff_base[id][k] * m[k] * extra + r->ai_plan_badd[id];
+        }
         now = GT4_F32(prof + ai_diff_offset[k]);
         if (!(fabsf(now - want) <= 1e-6f * (1.0f + fabsf(want)))) {
             GT4_F32(prof + ai_diff_offset[k]) = want;
             changed = 1;
         }
     }
+    if (!r->ai_plan_active[id] && r->ai_plan_was_active[id]) {
+        r->ai_plan_was_active[id] = 0;
+        fprintf(stderr, "ai plan restore: car=%d target=%.2f brake=%.2f\n", id,
+                (double)(r->ai_diff_base[id][4] * m[4]),
+                (double)(r->ai_diff_base[id][1] * m[1]));
+    }
+    if (r->ai_plan_active[id])
+        r->ai_plan_was_active[id] = 1;
     if (id == 0 && mode == r->ai_hero_difficulty && !r->ai_hero_profile_logged) {
         r->ai_hero_profile_logged = 1;
         fprintf(stderr,
@@ -1536,6 +1554,18 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
     r->ai_hero_difficulty = mode;
     ai_diff_apply(r);
 }
+void gt4_race_run_set_ai_plan(gt4_race_run *r, int id, int active, float target_mul,
+                               float brake_add)
+{
+    if (!r || id < 0 || id >= MOON_MAX_CARS)
+        return;
+    r->ai_plan_active[id] = active != 0;
+    if (active) {
+        r->ai_plan_tmul[id] = target_mul > 0.f ? target_mul : 1.f;
+        r->ai_plan_badd[id] = brake_add > 0.f ? brake_add : 0.f;
+    }
+}
+
 void gt4_race_run_set_ai_pass(gt4_race_run *r, int id, int mode)
 {
     if (!r || id < 0 || id >= MOON_MAX_CARS)
