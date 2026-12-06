@@ -1,0 +1,1009 @@
+# GT4 AI vs our AI layer — evidence map and gap analysis
+
+Read at HEAD `5a8b319` ("ai lab: plan passes from measured pace"). Every claim
+below is tied to `file:line` and a verbatim snippet. Anything I could not
+measure is marked **unknown — needs measurement**, with the measurement named.
+No `src/` file was changed by this document.
+
+Verdict key for Part C:
+
+- **DUPLICATE** — ours does the same thing GT4 already does → delete.
+- **WRAPS** — ours feeds GT4's own path → keep.
+- **MISSING IN GT4** — our only real value.
+- **CONFLICT** — ours fights GT4 → delete or re-point.
+
+---
+
+# PART A — GT4's own AI, end to end
+
+## A.1 Entry points: what runs per AI car per frame, in what order, who calls it
+
+The frame tick is `gt4_race_run_frame` (`src/core/physics/race_run.c:3439`).
+It advances the official conductor with `gt4_step(r->cond, 0, STEP_BUF)`
+(`race_run.c:3490`, `:3495`), then re-applies our profile writes at the end of
+the frame (`race_run.c:3720`).
+
+`gt4_step` (`src/core/physics/step.c:64`) runs each subsystem over all cars
+before the next subsystem. The per-car chain that touches the AI is, in order:
+
+```c
+EACH(gt4_car_engine_update(car))      /* step.c:124 */
+EACH(gt4_car_driver(car, buf))        /* step.c:125 */
+...
+if (!replay)
+    gt4_cars_nearby(c);               /* step.c:150 */
+...
+EACH({
+    float d;
+    gt4_session(c, 0x108, car, 0, 0, 0, 0, &d);
+    GT4_F32(car + CAR_FIELD_COURSE_DISTANCE) = d; /* step.c:163-167 */
+})
+```
+
+So `gt4_cars_nearby` (the pair pass) runs **after** `gt4_car_driver`; the
+driver model therefore reads the previous frame's nearby fields (sectors,
+`obj+0x44`, `obj+0x51`, `obj+0x58/0x5c`).
+
+`gt4_car_driver` (`driver.c:1257`) dispatches by control mode:
+
+```c
+mode = (int8_t)U8(CAR_56A);
+if (mode == 1) {
+    input_display(car, cmd);
+    gt4_ai_drive(car, cmd);
+    replay_controls(car);
+    replay = 1;
+} else if (mode == 0) {
+    ...
+        gt4_ai_drive(car, cmd);
+        gt4_ai_gear(car + CAR_FIELD_DRIVER_MODEL);
+        replay_controls(car);
+    ...
+        gt4_ai_player_aim(car + CAR_FIELD_DRIVER_MODEL); /* the driver model's aim */
+        gt4_car_controls(car, cmd);
+        gt4_ai_gear(car + CAR_FIELD_DRIVER_MODEL);
+} else if (mode == 2) {
+    gt4_ai_drive(car, cmd);
+    replay_controls(car);
+    replay = 1;
+}
+```
+
+(`driver.c:1340-1362`).
+
+`gt4_ai_drive` (`ai.c:1448`) is the model entry; it calls `gt4_ai_model`
+(`ai.c:1463`, `:1472`, `:1482`, `:1513`) or `gt4_ai_pit_throttle`
+(`ai.c:1490`). `gt4_ai_model` (`ai.c:845`, original `func_00465078`) is the
+per-car, per-frame decision: pit state → `corner_speed` → aim distance → aim
+point → lateral offset → steering → pedals → `lane_change`.
+
+`replay_controls` (`driver.c:776-781`) is what pushes the model's pedal
+requests onto the car:
+
+```c
+static void replay_controls(uint32_t car)
+{
+    gt4_ai_apply(car + CAR_FIELD_DRIVER_MODEL);
+    if (U8(CAR_56B) == 8)
+        F(CAR_HANDBRAKE) = 1.0f;
+}
+```
+
+`gt4_ai_apply` (`ai.c:784`) writes `CAR_BLOCK_THROTTLE_REQ`,
+`CAR_BLOCK_THROTTLE`, steering (`CAR_BLOCK_UNK_468`), the brake pedal and every
+wheel's brake input (`ai.c:821-830`). `gt4_ai_gear` (`ai.c:1552`) sits between
+the model and the gearbox for the player/ghost paths. `gt4_cars_nearby`
+(`ai.c:2178`, original `func_003F4638`) is the only pass over car pairs.
+
+## A.2 Data model — every car/model offset the AI reads or writes
+
+`obj` in `ai.c` is the driver model, `obj = car + CAR_FIELD_DRIVER_MODEL`
+(`CAR_FIELD_DRIVER_MODEL = 0x14`, `fields_car.h:19`). The car's physics block is
+`car + CAR_POSITION` (`CAR_POSITION = 0x104`, `car.h:16`). The header comment
+states the model block and its three anchors (`ai.c:7-10`):
+
+```c
+/* The model's block sits in the car at +0x14 ("obj" here): +0x1a..0x1f
+   state bytes (0x1c line index, 0x1d section, 0x1e state), +0x28 target
+   speed, +0x2c blend toward the second line (0x21), +0x30 steering, +0x54
+   the aim's lateral offset, +0xe4 session, +0xe8 car, +0xec the lines. */
+```
+
+| offset | type | meaning | written at | read at |
+|---|---|---|---|---|
+| `obj+0x18` | u16 | pass hold/cooldown timer (180 = 3 s at 60 Hz) | `ai.c:2585` (`= 180`), `ai.c:2526` (decrement), `ai.c:1841` (start 0) | `ai.c:392`, `:1298`, `:2525`, `:2558` |
+| `obj+0x1a` | u8 | "calm" flag (look-ahead profile) | `ai.c:906-907` | `ai.c:904` |
+| `obj+0x1b` | u8 | how the car is going: 0 on line, 1 turning back, 2 reversing | `ai.c:1047-1078`, `ai.c:1818` | `ai.c:899-900`, `:1021`, `:1086`, `:1113` |
+| `obj+0x1c` | u8 | line index (0..4; 3 pit in/out, 4 pit lane) | `ai.c:2467`, `:2487` (`line_set`/`line_switch`) | `ai.c:279`, `:425`, `:1265`, `:2527`, `:2597` |
+| `obj+0x1d` | u8 | section index along the current line | `ai.c:286-295`, `:2416`, `:2442-2447` | `ai.c:284`, `:305`, `:922`, `:2416` |
+| `obj+0x1e` | u8 | section state; 3/4 = braking for a corner | `ai.c:419` (`= 4` or `3`), `ai.c:2417` (`= old 0x1f`) | `ai.c:315-316`, `:628`, `:807`, `:1278` |
+| `obj+0x1f` | u8 | section kind of the next line point (0 straight, 1/2 turn) | `ai.c:2427`, `:2457` | `ai.c:317`, `:2571-2578` |
+| `obj+0x20` | u8 | pit/limited-speed active | `ai.c:1264-1288`, `:1829` | `ai.c:895`, `:1268` |
+| `obj+0x22` | u16 | corner/cruise counter (caps at 0x1770) | `ai.c:1322`, `:1358`, `:1363`, `:1367` | `ai.c:1333`, `:1370` |
+| `obj+0x24` | f32 | previous section target speed | `ai.c:2420` (`OF(0x24)=OF(0x28)`) | `ai.c:300`, `:1277`, `:1295`, `:1559` |
+| `obj+0x28` | f32 | current target speed | `ai.c:2429-2431`, `:2458`, `:1820` | `ai.c:308`, `:1279`, `:1555` |
+| `obj+0x2c` | f32 | blend toward second line (`second_line`) | `ai.c:2485`, `:479-484`, `:451-452` | `ai.c:923`, `:932`, `:2559` |
+| `obj+0x30` | f32 | model steering input | `ai.c:444`, `:591-600`, `:1191-1200`, `:826` | `ai.c:589`, `:1146`, `:1181` |
+| `obj+0x34` | f32 | throttle request | `ai.c:627`, `:699`, `:804-819`, `:1327`, `:1373` | `ai.c:790`, `:806`, `:1422` |
+| `obj+0x38` | f32 | brake request | `ai.c:633`, `:708`, `:713`, `:727`, `:1263`, `:1397`, `:1384`, `:827` | `ai.c:710`, `:827` |
+| `obj+0x3c` | u16 | part-throttle hold timer | `ai.c:637` | `ai.c:829-830` |
+| `obj+0x3e` | u8 | reverse flag | `ai.c:446`, `:828`, `:1380` | `ai.c:828` |
+| `obj+0x40` | u8 | gear the model wants (`0xff` none) | `ai.c:1558`, `:1565` | gear reader |
+| `obj+0x41` | u8 | shift flag set in states 3/4 | `ai.c:1557`, `:1564` | `ai.c:1557` |
+| `obj+0x43` | s8 | corner/gap bucket: 1 = room within 25 m of brake need, 2 = too fast, 3/4/5 = slip/side veto | `ai.c:278`, `:316`, `:415`, `:420` (corner_speed); `ai.c:1342-1356` | `ai.c:317`, `:1300-1305`, `:2544` |
+| `obj+0x44` | f32 | want-to-pass weight (1.0 on a committed follow) | `ai.c:1901` (`nearby_clear`), `:2154-2160` (`nearby_follow`), `:1833` (start 0) | `ai.c:392`, `:2558` |
+| `obj+0x48..0x4f` | u8×8 | sector marks: ahead, ahead-left/right, alongside L/R, behind L/R | `ai.c:1960-2039` (`nearby_sectors`), `:1902-1903` | `ai.c:2387`, `:2532-2535`, `:2594` |
+| `obj+0x51` | s8 | rival index to follow (`0xff` none) | `ai.c:1843`, `:2107`, `:2158` | `ai.c:394`, `:1294`, `:2138-2140` |
+| `obj+0x52` | u8 | countdown lead (0x78 = 120 steps) | `ai.c:1832`, `:2617`, `:725`, `:1419` | `ai.c:716`, `:918`, `:1407` |
+| `obj+0x54` | f32 | aim's lateral offset (metres) | `ai.c:2466`, `:982-1001` | `ai.c:982`, `:1000` |
+| `obj+0x58` | f32 | left clearance (start 1000) | `ai.c:1839`, `:1907`, `:2023-2024` | `ai.c:942`, `:397` |
+| `obj+0x5c` | f32 | right clearance (start 1000) | `ai.c:1840`, `:1908`, `:2032-2033` | `ai.c:944-945` |
+| `obj+0x60` | f32 | gap to car ahead (start 1000) | `ai.c:1838`, `:1906` | `ai.c:2124` (pair bookkeeping) |
+| `obj+0x64` | f32 | gap behind (start -1000) | `ai.c:1837`, `:1905` | `ai.c:2124` |
+| `obj+0x68` | u16 | RNG seed / difficulty spread | `ai.c:1811-1815`, `:2414` | `ai.c:325`, `:2380` |
+| `obj+0x6a` | u8 | extra brake need addend | `ai.c:1842` | `ai.c:391` |
+| `obj+0x6b` | u8 | line-change cooldown (0xb4 = 180) | `ai.c:1040-1041`, `:1079-1080`, `:1819` | `ai.c:1040` |
+| `obj+0xb8` | f32 | skill factor (1.0) | `ai.c:2909`, `player_style` `:2979` | `ai.c:2370`, `:2388` |
+| `obj+0xbc` | f32 | speed factor (1.0) | `ai.c:2910`, `player_style` `:2981` | `ai.c:318` |
+| `obj+0xc0` | f32 | style factor (1.0) | `ai.c:2908`, `player_style` `:2983` | `ai.c:2388` |
+| `obj+0xe4` | u32 | session / conductor | start `ai.c:1809` | `ai.c:241`, `:387`, `:555`, `:847`, `:1450` |
+| `obj+0xe8` | u32 | car (physics block) | start `ai.c:1809` | `ai.c:271`, `:442`, `:847` |
+| `obj+0xec` | u32 | lines object | start `ai.c:1809` | `ai.c:272`, `:525`, `:847` |
+
+`CAR_BLOCK_*` fields the AI touches (relative to `car + CAR_POSITION`,
+`fields_car.h`): `CAR_BLOCK_DRIVING_CONTROL_MODE` (`0x466`, `ai.c:867`,
+`:1006`, `:1252`), `CAR_BLOCK_PIT_LANE_STATE` (`0x467`, `ai.c:874`, `:893`,
+`:1248`), `CAR_BLOCK_PLAYER` (`0x440`, `ai.c:883`), `CAR_BLOCK_HEADING`
+(`ai.c:887-888`, `:1017`), `CAR_BLOCK_SPEED` (`ai.c:897`, `:1019`),
+`CAR_BLOCK_COURSE_DISTANCE` (`ai.c:1058`, `:1159`), `CAR_BLOCK_THROTTLE_REQ`
+(`ai.c:789-819`), `CAR_BLOCK_THROTTLE` (`ai.c:821`), `CAR_BLOCK_ENGINE_RPM`
+(`ai.c:1505-1510`), `CAR_BLOCK_CLUTCH_STATE` (`ai.c:1032`, `:1503`),
+`CAR_BLOCK_CLUTCH_REQ` (`ai.c:1467`, `:1504-1511`), `CAR_BLOCK_GEAR`
+(`ai.c:657`, `:1390`), `CAR_BLOCK_VELOCITY`/`UNK_548`/`UNK_54C` (`ai.c:701-703`,
+`:1120`), `CAR_BLOCK_YAW_RATE` (`ai.c:704`, `:1134`), `CAR_BLOCK_RATE`
+(`ai.c:1149`, `:1154`), `CAR_BLOCK_UNK_484` (`ai.c:1181-1200`),
+`CAR_BLOCK_FLAGS_4B1` (`ai.c:1332`, `:2340`), `CAR_BLOCK_UNK_4AF`
+(`ai.c:1374`), `CAR_BLOCK_FINISH_DRIVE_STARTED` (`ai.c:2711`),
+`CAR_BLOCK_PIT_SERVICE_COUNTDOWN` (`ai.c:1009`, `:1477`),
+`CAR_BLOCK_ENGINE_BRAKE`/`CAR_ENGINE_TORQUE` (`ai.c:430-433`, `:661-667`).
+
+Writers of the dynamic ones are the model itself (`corner_speed`,
+`nearby_follow`, `lane_change`) plus `gt4_cars_nearby`; nobody else writes them
+in `ai.c`. `obj+0x44/0x51/0x58/0x5c` are declared read-only for our layer in
+`docs/AI-LAYER-STUDY.md:136-141`.
+
+## A.3 Line following
+
+Look-ahead distance comes from the profile, scaled by speed:
+
+```c
+/* func_00464E88: how far ahead to aim at this speed. */
+static float aim_distance(uint32_t prof, float speed)
+{
+    float f;
+    if (speed <= 0)
+        return GT4_F32(prof + 0x1c);
+    f = GT4_F32(prof + 0x18) * speed;
+    if (1.0f <= f)
+        return GT4_F32(prof + 0x20);
+    return GT4_F32(prof + 0x1c) + f * (GT4_F32(prof + 0x20) - GT4_F32(prof + 0x1c));
+}
+```
+
+(`ai.c:456-466`). The three terms `calm`, `lead`, `ahead` and the
+`OU8(0x52)` countdown only add metres to that distance (`ai.c:890-921`):
+
+```c
+ahead = aim_distance(prof, GT4_F32(b + CAR_BLOCK_SPEED));
+...
+{
+    uint32_t third = GT4_U32(session + 0xf89cu) / 3u; /* func_00358418 */
+    int32_t lead =
+        (int16_t)GT4_U16(session + GT4_U8(b + CAR_BLOCK_PLAYER) * 2u + 0xf878u) * 1000;
+    int32_t a = (calm ? 5000 : 2000) - (int32_t)third + lead;
+    if (a > 0)
+        ahead = ahead + ((float)a * (calm ? 200.0f : 40.0f)) / (calm ? 5000.0f : 2000.0f);
+}
+if (OU8(0x52))
+    ahead = ahead + (float)(int32_t)OU8(0x52) * K(0x3eaaaaaau);
+```
+
+`aim_point` (`ai.c:214`) walks the line at
+`CAR_FIELD_COURSE_DISTANCE + ahead` and pushes `ahead` out by 1 m up to 9 times
+until the aim is at least 5 m from the car (`ai.c:220-231`):
+
+```c
+for (int k = 0;;) {
+    line_at(lines, index, from, &p[0], &p[1], &p[2],
+            GT4_F32(car + CAR_FIELD_COURSE_DISTANCE) + ahead);
+    x = p[0] - GT4_F32(car + CAR_POSITION);
+    y = p[1] - GT4_F32(car + CAR_POSITION + 4);
+    if (5.0f <= ps2_sqrt(x * x + y * y))
+        break;
+    if (k < 9)
+        ahead = ahead + 1.0f;
+    k++;
+    if (!(k < 10))
+        break;
+}
+```
+
+`second_line` blends the aim toward `OU8(0x21)` (the line being left) at
+`AI_SETTINGS+0x74` when `AI_SETTINGS+4 == 1` (`ai.c:470-489`):
+
+```c
+aim_point(lines, car, OU8(0x21), OU8(0x1d), &x2, &y2, ahead);
+if (blend_rate && GT4_U8(AI_SETTINGS + 4) == 1) {
+    float dx = *x - x2, dy = *y - y2, d = ps2_sqrt(dx * dx + dy * dy),
+          step = GT4_F32(AI_SETTINGS + 0x74) * GT4_F32(car + CAR_DT);
+    if (d < step)
+        GT4_U32(obj + 0x2c) = 0;
+    else {
+        float v = OF(0x2c) - step / d;
+        OF(0x2c) = v;
+        if (v < 0)
+            GT4_U32(obj + 0x2c) = 0;
+    }
+}
+*x = *x + (x2 - *x) * OF(0x2c);
+*y = *y + (y2 - *y) * OF(0x2c);
+```
+
+`lane_left`/`lane_right` are discrete (1 left, 6 middle, 2 right)
+(`ai.c:2495-2513`):
+
+```c
+static int lane_left(uint32_t lines, int line)
+{
+    uint32_t t = GT4_U32(lines + 8);
+    if (line == 1 && GT4_U32(t + 0x18))
+        return 6;
+    if (line == 1 || line == 6)
+        return GT4_U32(t + 8) ? 2 : -1;
+    return -1;
+}
+```
+
+`gt4_ai_line_switch` (`ai.c:2475-2491`) either switches at once (`now`) or
+blends via `OF(0x2c)`:
+
+```c
+int gt4_ai_line_switch(uint32_t obj, int line, int now)
+{
+    int got = line_pick(GT4_U32(obj + 0xec), (uint32_t)line);
+    uint8_t old;
+    if (got == -1)
+        return 0;
+    if (now) {
+        line_set(obj, got);
+        return 1;
+    }
+    OF(0x2c) = line == OU8(0x21) ? ONE_F - OF(0x2c) : ONE_F;
+    old = OU8(0x1c);
+    OU8(0x1c) = (uint8_t)got;
+    OU8(0x21) = old;
+    line_enter(obj);
+    return 1;
+}
+```
+
+## A.4 Speed and braking
+
+`section_speed` (`ai.c:2312-2404`, original `func_004674F0`) is the authored
+target speed of a section: tyre grip on the section's surface (front/rear split
+by `prof+0x58`), corner radius and banking, the profile's skill/trim, capped by
+top speed and floored at 20 km/h. The trim consumers are:
+
+```c
+skill = OF(0xb8);
+base = GT4_F32(prof + 8);
+trim = GT4_F32(prof + 4);
+...
+v = trim * f + base;
+top = GT4_F32(params + 0xfd8);
+if (top < v)
+    return top;
+if (v < K(0x40b1c71bu))
+    return K(0x40b1c71bu);
+return v;
+```
+
+(`ai.c:2370-2403`). `prof+0x04` multiplies, `prof+0x08` adds, `obj+0xb8` scales.
+
+`corner_speed` (`ai.c:269-437`, original `func_00463EA8`) returns a 0..1 ratio
+that multiplies the throttle at `ai.c:1373` (`OF(0x34) = OF(0x34) * ratio`). The
+braking geometry is only computed when the car is over the section target:
+
+```c
+speed = GT4_F32(car + CAR_SPEED);
+...
+} else if (OU8(0x1f) && target < speed) {
+    float trim = GT4_F32(prof), scale = OF(0xbc), dist2, reach;
+    ...
+```
+
+(`ai.c:314-317`). Grip:
+
+```c
+uint32_t layout = gt4_car_layout(car), p = line_point(&l, s5), tp;
+int tyre = GT4_U8(layout + 0xc), axle = GT4_U8(layout + 0x10) * 4;
+...
+g = GT4_F32(tp + 8 + (uint32_t)(surface * 4));
+g = g * gt4_surface_factor(car, (uint8_t)surface);
+g = g * gt4_curve_eval(gt4_ptr(tp + 0x1ac), ...);
+g = g * GT4_F32(tp + 0x16c);
+grip_cap = g * GT4_F32(params + 0xff4 + (uint32_t)axle);
+```
+
+(`ai.c:332-344`). Braking distance:
+
+```c
+float v0 = speed, v1 = target, k2 = GT4_F32(prof + 0x70), k3 = GT4_F32(prof + 0x74), a,
+      b, g, lim;
+...
+a = k2 * v0 * v0 + 1.0f;
+b = k2 * v1 * v1 + 1.0f;
+g = grip_cap * K(0x411ccccc);
+if (GT4_U8(p + 0x28) == 1)
+    k3 = 0;
+b = b + k3;
+lim = GT4_F32(params + 0x101c);
+a = a + k3;
+a = 1.0f / (((g * (a + b)) * 0.5f) + ((g * (a + b)) * 0.5f));
+if (lim < a)
+    lim = a;
+lim = lim * (1.0f - gt4_cosf(GT4_F32(p + 0x1c)));
+need = 0.0f + ((v0 + v1) * (v0 - v1)) * lim;
+```
+
+(`ai.c:358-374`). `prof+0x00` (brake trim) then divides the need when >1
+(`ai.c:378-384`):
+
+```c
+float f = (float)(int8_t)GT4_U8(line_point(&l, s5) + 1) * K(0x3c23d70au) + 1.0f;
+if (f < K(0x3dcccccc))
+    f = K(0x3dcccccc);
+need = need * f;
+if (1.0f < trim)
+    need = need / trim;
+```
+
+`prof+0x6c` scales the returned ratio (so the throttle ceiling), blended with
+the engine torque/brake ratio when under 1 (`ai.c:427-436`):
+
+```c
+float k = GT4_F32(prof + 0x6c);
+if (k < 1.0f) {
+    float tq = GT4_F32(car + CAR_ENGINE_TORQUE), eb = GT4_F32(car + CAR_ENGINE_BRAKE),
+          sum = tq + eb;
+    if (sum != 0)
+        k = (k * tq + eb) / sum;
+}
+return result * k;
+```
+
+**Measured consequence:** on a flat-out field, the AI never brakes, so all of
+this brake machinery is dead code. `docs/AI-DIFFICULTY-RESEARCH.md:584-597`
+records `thr = 1.000` in 76/76 samples, `target < speed` in 0/76 samples, and
+concludes "The AI is a full-throttle line-follower; pace is set by engine and
+grip, not by its targets."
+
+## A.5 The pass path in full
+
+The pair pass is `gt4_cars_nearby` (`ai.c:2178-2236`). For every ordered pair it
+computes frame offsets (`nearby_frame`, `ai.c:1921-1947`), sector marks
+(`nearby_sectors`, `ai.c:1964-2040`), a lengthwise code
+(`nearby_code`, `ai.c:2044-2074`), and the gap/closing along the course
+(`nearby_ahead`, `ai.c:2078-2100`):
+
+```c
+static int nearby_ahead(uint32_t a, uint32_t b, float y, float *gap, float *closing)
+{
+    ...
+    float len = GT4_F32(course + 0x14), sa = GT4_F32(a + 0x5a8), sb = GT4_F32(b + 0x5a8), d, rel;
+    *gap = 0;
+    *closing = 0;
+    if (len * K(0x3f400000u) < sa && sb < len * K(0x3e800000u))
+        d = (sb + len) - sa;
+    else
+        d = sb - sa;
+    d = (d - PF(b, 4)) - PF(a, 0);
+    if (d <= 0)
+        return 0;
+    rel = GT4_F32(b + 0x754) - GT4_F32(a + 0x754);
+    if (d < K(0x41a00000u)) {
+        float half = (PF(a, 8) + PF(b, 8)) * K(0x3f000000u);
+        if (half < y || y < -half)
+            return 0;
+    }
+    *gap = d;
+    *closing = -rel;
+    return 1;
+}
+```
+
+`nearby_follow` (`ai.c:2131-2162`) is the decision point. Exact commit
+conditions:
+
+```c
+static void nearby_follow(uint32_t a, uint32_t b, float gap, float closing)
+{
+    uint32_t obj = a + 0x14;
+    int id, follow = -1;
+    float w = 0;
+    nearby_soonest(a, b, gap, closing);
+    id = GT4_U8(b + 0x544);
+    if ((int8_t)OU8(0x51) == id && K(0x40c00000u) < gap)
+        nearby_forget(a, b);
+    if ((int8_t)OU8(0x51) != id && 0 < closing && gap < K(0x40a00000u)) {
+        w = K(0x40000000u);
+        follow = id;
+    } else if (K(0x40b1c71bu) < closing) {
+        w = ONE_F;
+    } else if (K(0x3ce38e37u) < closing && gap / closing < K(0x40a00000u)) {
+        w = K(0x3f000000u);
+    }
+    if (w == 0) {
+        if (gap < K(0x3f000000u))
+            w = K(0x3d4ccccc);
+        else if (gap < K(0x40800000u))
+            w = K(0x3dccccccu);
+    }
+    if (OF(0x44) < w) {
+        if (follow == -1) {
+            OF(0x44) = w;
+        } else {
+            OU8(0x51) = (uint8_t)follow;
+            OF(0x44) = ONE_F;
+        }
+    }
+}
+```
+
+Constants: `0x40a00000 = 5.0` m, `0x40b1c71b = 5.5556` m/s, `0x3ce38e37 =
+0.02778` m/s, `0x40c00000 = 6.0` m. So the specific commit is: **a rival not
+already followed, closing > 0, gap < 5 m** → `obj+0x51 = rival`,
+`obj+0x44 = 1.0`. A closing rate above 5.56 m/s sets `obj+0x44 = 1.0` without
+recording the rival; a very gentle closing sets 0.5. Otherwise a sub-0.5 m gap
+sets 0.05 and a sub-4 m gap sets 0.1.
+
+`lane_change` (`ai.c:2520-2606`, original `func_00469AE8`) consumes it:
+
+```c
+if ((int16_t)GT4_U16(obj + 0x18) > 0)
+    GT4_U16(obj + 0x18) = (uint16_t)(GT4_U16(obj + 0x18) - 1);
+line = OU8(0x1c);
+if (line == 4)
+    return;
+if (line == 3) {
+    int squeezed;
+    if ((int8_t)OU8(0x4b) && (int8_t)OU8(0x49))
+        squeezed = 1;
+    else
+        squeezed = (int8_t)OU8(0x4c) && (int8_t)OU8(0x4a);
+    if (squeezed) {
+        if (GT4_F32(b + CAR_BLOCK_SPEED) < K(0x41055554u))
+            GT4_U16(obj + 0x18) = (uint16_t)(GT4_U16(obj + 0x18) + 1);
+        else
+            OF(0x34) = OF(0x34) * K(0x3f000000u);
+    }
+    pass = 0;
+}
+switch ((int8_t)OU8(0x43)) {
+case 1:
+case 2:
+case 5:
+    pass = 0;
+    break;
+case 3:
+case 4:
+    if ((uint8_t)(line - 1) < 2)
+        pass = -1;
+    break;
+default:
+    break;
+}
+want = (int16_t)GT4_U16(obj + 0x18) > 0 ? 0 : OF(0x44);
+if (0 < OF(0x2c))
+    pass = 0;
+if ((int8_t)GT4_U8(car + CAR_56A) == 1 && !OU8(0x6e) && pass == 1)
+    pass = -1;
+if (pass > 0 && 0 < want) {
+    int l2 = lane_left(lines, line), r2 = lane_right(lines, line), to = -1, t;
+    t = lane_left(lines, l2);
+    if (!(t < 0))
+        l2 = t;
+    t = lane_right(lines, r2);
+    if (!(t < 0))
+        r2 = t;
+    if (OU8(0x1f) == 1 && l2 >= 0)
+        to = l2;
+    else if (OU8(0x1f) == 2 && r2 >= 0)
+        to = r2;
+    else if (OU8(0x1f) != 1 && l2 >= 0 && (int8_t)OU8(0x43) != 3)
+        to = l2;
+    else if (r2 >= 0 && (int8_t)OU8(0x43) != 4)
+        to = r2;
+    if (to >= 0) {
+        gt4_ai_line_switch(obj, to, 0);
+        ...
+        GT4_U16(obj + 0x18) = 180;
+        if (replay_mode(car))
+            driver_stats(car, 2, GT4_F32(b + CAR_BLOCK_SPEED));
+        want = 0;
+    }
+}
+OF(0x34) = OF(0x34) * (ONE_F - want);
+if (!pass)
+    return;
+if (((int8_t)OU8(0x48) + (int8_t)OU8(0x4c)) + ((int8_t)OU8(0x4a) + (int8_t)OU8(0x49)) +
+    (int8_t)OU8(0x4b))
+    return;
+if (OU8(0x1c) == 6)
+    return;
+{
+    int from = OU8(0x1c);
+    gt4_ai_line_switch(obj, 6, 0);
+    ...
+}
+```
+
+**Exact commit:** `pass > 0`, `want > 0` (i.e. `obj+0x18 == 0` and
+`obj+0x44 > 0`), a target lane exists on the side the section kind allows
+(`0x1f`: 1 = left, 2 = right), and the other lane is free (`(uint8_t)(line-1)
+< 2` means current line is 1 or 2; `0x43` 3 vetoes left, 4 vetoes right). On
+commit: `gt4_ai_line_switch(obj, to, 0)`, `obj+0x18 = 180`, and the throttle is
+scaled by `1 - want` (`ai.c:2591`) — a committed pass lifts slightly while the
+blend is in progress.
+
+**The 180-frame hold:** `obj+0x18 = 180` (`ai.c:2585`) is decremented at
+`ai.c:2525-2526`; while positive, `want` is forced to 0 (`ai.c:2558`), so no new
+commit for 180 steps (3 s at 60 Hz). The passing lane itself is held by the
+sector check at `ai.c:2594-2596`: while any of `0x48/0x49/0x4a/0x4b/0x4c` is
+set it returns without going back to line 6; once no sector is marked and the
+current line is not 6, it switches back to line 6 (`ai.c:2597-2605`).
+
+**What cancels a pass:** `obj+0x43` in {1, 2, 5} sets `pass = 0`; `obj+0x43` in
+{3, 4} on the committed lane sets `pass = -1` (return-to-middle); a positive
+line blend `OF(0x2c)` sets `pass = 0`; mode 1 without `obj+0x6e` sets
+`pass = -1`; `obj+0x51` is forgotten when the gap grows past 6 m
+(`ai.c:2138-2139`); `obj+0x44` itself is recomputed every frame by
+`gt4_cars_nearby` from the live gap/closing, so losing the closing rate drops
+it to 0. The 180 timer is **not** cancelled by losing the rival; it simply
+decrements to 0.
+
+## A.6 Authored difficulty — the profile row
+
+`gt4_ai_profile_init` (`ai.c:2836-2912`) is the only writer of the authored
+row into the per-car profile:
+
+```c
+void gt4_ai_profile_init(uint32_t obj, uint32_t n, uint32_t mode)
+{
+    uint32_t cond = GT4_U32(obj + 0xe4), row, prof = profile(obj), a3 = prof + 0x24, v;
+    ...
+    row = GT4_U32(GT4_U32(cond + CONDUCTOR_FIELD_COURSE_U) + (n < 4 ? n : 0) * 4 + 0xa0);
+    if (!row)
+        row = 0x00623dc0u + ((mode == 2 || mode == 3) ? 0x40u : 0);
+```
+
+(`ai.c:2836-2845`). The row is per class `n` from `COURSE+0xA0+n*4`; if the
+course provides none, the built-in tables are `0x00623DC0` (modes 0/1) and
+`0x00623DC0+0x40 = 0x00623E00` (modes 2/3). `profile(obj)` is per car:
+`session + 0x10024 + CAR_PLAYER*4` (`ai.c:239-242`).
+
+Byte → field mapping, all from `ai.c:2846-2907`:
+
+| row byte | profile field | formula | meaning |
+|---|---|---|---|
+| `row[0]` | `prof+0x00` | `row[0]*0.01 * GT4_F32(0x00623f44)` (`:2851`, `:2862`) | **brake trim** |
+| `row[1]` | `prof+0x04` | `row[1]*0.01` (`:2853`) | **target-speed trim** |
+| `row[2]` | `prof+0x08` | `(row[2]-100)*0.2778` (`:2854`) | **target-speed addend (m/s)** |
+| `row[3]` | `prof+0x0c` | `row[3]*5*0.01` (`:2846`) | **steer gain** |
+| `row[4]` | `prof+0x10` | `row[4]*0.01` (`:2855`) | over-speed throttle cut |
+| `row[5]` | `prof+0x14` | `row[5]*0.01` (`:2856`) | over-speed brake add |
+| `row[6]` | `prof+0x18` | `1/(row[6]*2*0.2778)` (`:2850`) | look-ahead scale |
+| `row[7]` | `prof+0x1c` | `row[7]` (`:2847`) | min aim distance |
+| `row[8]` | `prof+0x20` | `row[8]` (`:2848`) | max aim distance |
+| `row[0xe]` | `prof+0x58` | `row[0xe]*0.01` (`:2857`) | **front/rear grip balance** |
+| `row[0xf]` | `prof+0x5c` | `row[0xf]*0.2778` (`:2858`) | corner-exit target add |
+| `row[0x10]` | `prof+0x60` | `row[0x10]*10*0.017453` (`:2859`) | **steer rate** |
+| `row[0x11]` | `prof+0x68` | `row[0x11]*10` (`:2860`) | seconds before exit bonus |
+| `row[0x12]` | `prof+0x64` | `row[0x12]*0.2778` (`:2861`) | pit/cruise speed |
+| `row[0x13]` | `a3+0xc..0x1f` | bit fields (`:2863-2883`) | style gates |
+| `row[0x18]` | `a3+0x2c` | `row[0x18]*0.01` unless 100/0 (`:2887-2888`) | style factor |
+| `row[0x1c]`,`row[0x1d]` | `prof+0x78/+0x7c/+0x80` | `row[0x1c]*0.017453`, `row[0x1d]*0.2778` (`:2892-2896`) | corner-exit bonus |
+| `row[0x20..0x22]` | `prof+0xa8..` | `c/100` when `row[0x1b]==0x20` (`:2902-2907`) | per-surface grip |
+
+**Two authored rows, read from the shipped executable.** The tables live in
+`CORE.GT4`, segment 3 (`CORE.GT4.manifest.json`: target `0x617A80`, size
+`0xBE37C`). The SHA-256 of that segment matches the file slice at offset
+`0x517B50`, so `file = vaddr - 0x0FFF30`. The row bytes are:
+
+```
+0x00623DC0 (modes 0/1):
+ +00 82 61 64 28 64 00 37 03 19 64 00 00 00 1e 64 00
+ +10 09 00 50 55 64 96 00 64 32 3f 06 20 00 00 00 00
+0x00623E00 (modes 2/3):
+ +00 64 64 64 28 64 00 3c 02 1e ff 0a 00 00 00 64 00
+ +10 09 00 50 55 46 e6 00 be 32 3f 06 20 00 00 00 00
+```
+
+Decoded (indices are decimal):
+
+| field | row `0x623DC0` | row `0x623E00` |
+|---|---|---|
+| brake trim `prof+0x00` | `130*0.01` = 1.30 × `0x623F44` | `100*0.01` = 1.00 × `0x623F44` |
+| target trim `prof+0x04` | 0.97 | 1.00 |
+| base `prof+0x08` | 0.00 | 0.00 |
+| steer gain `prof+0x0c` | 2.00 | 2.00 |
+| steer rate `prof+0x60` | 1.5708 rad/s | 1.5708 rad/s |
+| grip balance `prof+0x58` | 1.00 | 1.00 |
+| min/max aim | 3 / 25 m | 2 / 30 m |
+| aim scale `prof+0x18` | 0.0327 | 0.0300 |
+| pit cruise `prof+0x64` | 22.22 m/s | 22.22 m/s |
+| exit bonus | off (`row[0x1d]=0`) | off (`row[0x1d]=0`) |
+
+`GT4_F32(0x00623f44)` is the runtime word at `AI_SETTINGS+0xF4`; it is
+`memset` to 0 then loaded from source byte `0x46` (`ai.c:2822`), documented as
+1.0 (`docs/AI-DIFFICULTY-RESEARCH.md:462`). The **measured course row** for
+Tsukuba/Ka is different from the fallback because the course supplies its own
+row: brake trim **1.10**, base **0.00**, look-ahead scale **0.02566**, min/max
+aim **3/25 m**, steer rate **1.5708 rad/s**, pit cruise **22.19 m/s**,
+throttle ceiling **1.00**, exit bonus **+0x78=1, +0x7c=0.1745, +0x80=8.333**
+(`docs/AI-DIFFICULTY-RESEARCH.md:551-571`).
+
+Which row a specific course uses is **unknown — needs measurement**: log the
+pointer returned by `GT4_U32(cond + 0xcbd8u) + 0xa0 + n*4` at race open, or the
+`row` in `gt4_ai_profile_init`.
+
+## A.7 AI_SETTINGS — every field used, default, effect
+
+`AI_SETTINGS` is the global `0x00623E50`, loaded once per car init from
+`D_00623FB8` by `gt4_ai_settings_load` (`ai.c:2754-2830`, `init.c:629`):
+
+```c
+void gt4_ai_settings_load(uint32_t dst, uint32_t src)
+{
+#define SB(o) ((float)(int32_t)GT4_U8(src + (o)))
+    ...
+    memset(gt4_ptr(dst), 0, 0x164);
+```
+
+(`ai.c:2754-2759`).
+
+| field | default | consumer | effect |
+|---|---|---|---|
+| `+0` | 0 | `ai.c:788` | throttle routing: 1 = 2nd-order spring, 0 = 1-unit/s ramp in states 1..2 |
+| `+2` | 1 | `ai.c:1085` | steering mode: 0/1 direct `steer_to` with `prof+0x60`; ≥2 full PID, no rate limit |
+| `+4` | 1 | `ai.c:475` | second-line blend mode: 1 = decay at `+0x74`/s |
+| `+5` | 7 | `ai.c:927` | aim-offset bitmask (bit0 line offset, bit1 slip offset, bit2 off-track nudge) |
+| `+8` | 1 | `ai.c:966` | slip-based aim cap: 1 = cap falls `hi→lo` with `abs(car+0x58c)` |
+| `+9` | 1 | `ai.c:2386` | obstruction trim via `+0x90` |
+| `+0xa` | 0 | `ai.c:2375` | skill-curve trim gate |
+| `+0xb` | 0 | `ai.c:322` | corner-trim curve gate |
+| `+0x10` | 15.0 | `ai.c:1150` | PID slip P |
+| `+0x14` | 20.0 | `ai.c:1157` | PID slip P while growing |
+| `+0x18` | 8.0 | `ai.c:1172` | PID heading P |
+| `+0x1c` | 0.2 | `ai.c:1176` | PID lateral P |
+| `+0x20` | 0.0 | `ai.c:1180` | PID heading P (second) |
+| `+0x24` | 10.0 | `ai.c:790` | throttle spring stiffness |
+| `+0x2c` | 5.0 | `ai.c:1181` | PID yaw-rate damping |
+| `+0x30`,`+0x34`,`+0x38`,`+0x3c`,`+0x40` | 0, 3, 4, 0.1, 0 | `ai.c:1149-1179` | PID D terms |
+| `+0x44` | 2.0 | `ai.c:791` | throttle spring damping |
+| `+0x5c` | 1.0 | `ai.c:1165-1168` | lateral-error clamp (m) |
+| `+0x74` | 2.0 | `ai.c:477` | second-line blend fall rate |
+| `+0x78` | 0.1 | `ai.c:934-935` | static aim offset (m) ordinary sections |
+| `+0x7c` | 1.0 | `ai.c:934-935` | static aim offset (m) line indexes 3/4 |
+| `+0x80` | 4.0 | `ai.c:982` | aim-offset slew rate (m/s) |
+| `+0x84` | 0.5 | `ai.c:965` | absolute aim-offset cap (m) |
+| `+0x88` | 0.5 | `ai.c:971` | slip cap low knee |
+| `+0x8c` | 0.8 | `ai.c:967` | slip cap high knee |
+| `+0x90` | 0.05 | `ai.c:2389` | fraction of target lost when obstructed |
+| `+0x74`/`+0xac`/`+0xb8`/`+0xdc`/`+0xe8` | curves | `ai.c:323-324`, `:2378-2379` | trim curves |
+| `+0xf4` | 1.0 | `ai.c:2862` | multiplier on the brake trim row byte |
+
+The aim-offset block that consumes `+5/+8/+0x78/+0x7c/+0x80/+0x84/+0x88/+0x8c`
+is `ai.c:927-1002`; the runtime trace prints them at `ai.c:854-865`.
+
+## A.8 Where GT4's AI is blind or simplistic
+
+All of these are code facts, not opinions.
+
+1. **One car, ahead only.** Pace is influenced by the single nearest rival
+   `obj+0x51`; the model reads only that one speed (`ai.c:1294-1313`):
+   ```c
+   int8_t rival = (int8_t)OU8(0x51);
+   ...
+   if (rival != -1 && (int16_t)GT4_U16(obj + 0x18) < 0x78) {
+       float v = gt4_phantom_rival_speed(session, (int)rival, car);
+       ...
+       if (v < target)
+           target = v;
+   }
+   ```
+   There is no multi-car plan; `gt4_cars_nearby` writes sectors but the pace
+   path reads only `0x51`.
+
+2. **No prediction.** `nearby_ahead` uses current course distance and the
+   current distance derivative only (`ai.c:2081-2098`). There is no trajectory
+   projection or time-to-collision.
+
+3. **No pace learning / history.** Nothing in `ai.c` stores lap times or
+   updates from results; target speed comes from static `section_speed`
+   (`ai.c:2408-2432`) and the authored profile row.
+
+4. **No multi-corner setup.** `lane_change` chooses for the current section
+   kind `obj+0x1f` only and remembers for 180 steps (`ai.c:2571-2585`).
+
+5. **Cannot start a pass from further than 5 m.** `nearby_follow` needs
+   `gap < 5.0 m` and `closing > 0` to record a rival (`ai.c:2140-2142`).
+
+6. **No defence unless already in lane 3.** `lane_change` only reacts to a
+   squeeze when `line == 3` and `0x4b/0x49` or `0x4c/0x4a` are set
+   (`ai.c:2530-2543`); there is no "cover the inside before turn-in" for a car
+   behind on line 6.
+
+7. **Discrete lanes, small offset.** Lanes are 1/6/2 (`ai.c:2495-2513`) plus a
+   capped aim offset of ≤0.5 m (`ai.c:964-980`); no continuous lateral choice.
+
+8. **Braking only reacts, never plans.** `corner_speed` computes `need` only
+   when `target < speed` (`ai.c:317`); on a flat-out field that branch never
+   runs (`docs/AI-DIFFICULTY-RESEARCH.md:590-597`).
+
+9. **Traffic braking is a flat fudge.** When a rival is set it adds 10 m, and
+   8 m more if the rival's `obj+0x58 > 0` (`ai.c:391-399`); no measured
+   stopping distance against the rival.
+
+10. **Limited perception range.** Sector codes stop at 50 m
+    (`ai.c:2047-2048`), pair frames at 100 m (`ai.c:1933`), and the follow
+    commit at 5 m. Nothing sees the next corner's traffic.
+
+11. **No start/launch strategy.** Case 0 is simply full throttle
+    (`ai.c:1325-1328`).
+
+12. **No mistake model.** Every output is deterministic from the row except
+    the `obj+0x68` RNG used for spread (`ai.c:325`, `:2414`).
+
+---
+
+# PART B — our layer, as it stands today
+
+## B.1 Files and symbols
+
+| piece | where |
+|---|---|
+| feature inventory (not code) | `docs/AI-DIFFICULTY-FEATURES.md:1-84` |
+| awareness/decision layer | `src/core/physics/ai_decision.c` (352 lines) |
+| awareness table type | `src/core/physics/race_run.h:92-122` |
+| awareness builder | `ai_decision.c:178-312` (`gt4_race_run_ai_aware`) |
+| profile difficulty writes | `race_run.c:1431-1533` |
+| planner (pace → target/brake trims) | `race_game_hud.inc:984-1139` (`lab_ai_plans`), `race_run.c:1557-1567` |
+| pass execution through profile | `race_run.c:1470-1483` (the `r->ai_pass[id]` branch), setter `:1569-1576` |
+| lateral-steering apply | `ai_decision.c:318-352` (`gt4_race_run_ai_apply_lateral`) |
+| whitelist doc | `docs/AI-LAYER-STUDY.md:120-145` |
+
+The difficulty write set is five profile fields:
+
+```c
+/* AI difficulty, the five profile fields measured in
+   docs/AI-DIFFICULTY-RESEARCH.md: +0x6c throttle ceiling, +0x00 brake
+   trim, +0x60 steer rate, +0x0c steer gain, +0x04 corner speed. */
+enum { AI_DIFF_FIELDS = 5 };
+static const uint32_t ai_diff_offset[AI_DIFF_FIELDS] = {0x6c, 0x00, 0x60, 0x0c, 0x04};
+```
+
+(`race_run.c:1431-1435`). The per-mode multipliers are `race_run.c:1436-1443`.
+
+The awareness table is built once per lab frame:
+
+```c
+int gt4_race_run_ai_aware(gt4_race_run *r, gt4_ai_awareness *out, int aggression)
+{
+    ...
+    n = gt4_race_run_cars(r) + gt4_race_run_phantom_count(r);
+    ...
+    loop single pass: x, z, speed, heading, dist, line, lateral, radius/grip
+    gt4_race_run_ai_predict(out);
+    /* The single pair pass: n*(n-1)/2. No allocation, no per-kind loops. */
+    for (int i = 0; i < n; i++) { for (int j = i + 1; j < n; j++) { ... }
+```
+
+(`ai_decision.c:178-312`). The lab calls it at `race_game_hud.inc:1155`
+(`gt4_race_run_ai_aware(g->run, &g_lab_aware, g->lab_aggression);`).
+
+The planner runs at `race_game_hud.inc:984`, twice a second and every frame
+while a plan is live (`race_game_hud.inc:1073-1079`). It compares projected lap
+pace and, if a faster car is within 40 m and the decision is OVERTAKE/FOLLOW,
+plans over two corners (`race_game_hud.inc:1112-1129`):
+
+```c
+if (!plan_active[id] && target >= 0 && target < g_lab_aware.n) {
+    delta = avg - (lap3[target][0] > 0.f ? lap3[target][0] : inst[target]);
+    if (delta < -.15f && gap < 40.f &&
+        (c->decision == GT4_AI_OVERTAKE || c->decision == GT4_AI_FOLLOW)) {
+        ...
+        plan_corners[id] = 2;
+        ...
+        plan_tmul[id] = 1.f + fminf(.06f, -delta * .06f);
+        plan_badd[id] = fminf(.03f, -delta * .03f);
+        gt4_race_run_set_ai_plan(g->run, id, 1, plan_tmul[id], plan_badd[id]);
+```
+
+The plan is written through the same two profile fields
+(`race_run.c:1485-1490`):
+
+```c
+if (r->ai_plan_active[id]) {
+    /* planner: whitelisted target speed (+0x04) and brake trim (+0x00) */
+    if (k == 4)
+        want = r->ai_diff_base[id][k] * m[k] * extra * r->ai_plan_tmul[id];
+    else if (k == 1)
+        want = r->ai_diff_base[id][k] * m[k] * extra + r->ai_plan_badd[id];
+}
+```
+
+The pass branch is still present but **dead** (no caller sets `ai_pass`; see
+B.3). The lateral apply is **dead** too: `grep` finds only its definition and
+header declaration (the call was removed in `71b0816`).
+
+## B.2 Each piece: what it computes, where it hooks, does GT4 already do it?
+
+| our piece | what it computes | hook | GT4 already? |
+|---|---|---|---|
+| five profile fields (`race_run.c:1435`) | scales GT4's authored brake/target/steer-gain/steer-rate/throttle fields by mode | writes the profile row after every frame (`race_run.c:3720`) | Yes — same fields; we only re-scale. **WRAPS** |
+| awareness positions (`ai_decision.c:194-228`) | x/z/speed/heading/dist/line/lateral/radius from each car | lab HUD (`race_game_hud.inc:1155`) | Yes — `gt4_cars_nearby` (`ai.c:2178`) and `nearby_frame` (`ai.c:1921`). **DUPLICATE** |
+| `ai_predict` (`ai_decision.c:49-85`) | 1.5–3 s forward from speed + line curvature | awareness only (no actuation) | GT4: no prediction (A.8.2). **MISSING IN GT4** (but unused) |
+| clearance read (`ai_decision.c:270-285`) | left/right room from pairwise geometry | awareness only | Yes — sectors `0x48..0x4f`, `0x58/0x5c` (`ai.c:1964-2040`). **DUPLICATE** |
+| `ai_choose_lateral` (`ai_decision.c:88-99`) | continuous offset toward the roomier side | feeds `lateral_cmd`; no actuation today | Partly — GT4 discrete lanes + ≤0.5 m aim offset (`ai.c:2495-2513`, `:964-980`). **DUPLICATE** |
+| `ai_decide` (`ai_decision.c:103-176`) | CRUISE/FOLLOW/OVERTAKE/DEFEND/ABORT/LET_LAPPED_BY | decision strings and planner trigger | Yes — `nearby_follow` + `lane_change` (`ai.c:2131`, `:2520`). **DUPLICATE** |
+| `ai_apply_lateral` (`ai_decision.c:318-352`) | writes `obj+0x30` steering | **no caller** | **CONFLICT** with GT4's own steering/aim (`ai.c:1191`) |
+| planner (`race_game_hud.inc:984`) | lap-time delta → target multiplier and brake add | `prof+0x04`, `prof+0x00` | GT4: no pace learning/multi-corner plan. **MISSING IN GT4** |
+| pass branch (`race_run.c:1470`) | +8% target/throttle, +10% brake on `ai_pass==1`; +5% brake/gain on defend | `prof+0x04/+0x6c` and `+0x00/+0x0c` | Yes — GT4 commits its own pass (`ai.c:2140-2142`, `:2563-2585`). **DUPLICATE** (and dead) |
+
+## B.3 Everything we write to the guest, and whitelist status
+
+| write | value | when | whitelist? (`AI-LAYER-STUDY.md:120-145`) |
+|---|---|---|---|
+| `prof+0x6c` | `base * m[0]` (EASY .86, MED .97, HARD 1.00, RUTH 1.02) | `ai_diff_apply`, every frame end (`race_run.c:3720`) | **yes** (`:131`) |
+| `prof+0x00` | `base * m[1]` (.90/1.02/1.12/1.35) + planner `≤0.03` | same | **yes** (`:127`) |
+| `prof+0x60` | `base * m[2]` (.65/.88/1.15/1.22) | same | **yes** (`:130`) |
+| `prof+0x0c` | `base * m[3]` (.85/.95/1.10/1.14) | same | **yes** (`:129`) |
+| `prof+0x04` | `base * m[4]` (.96/1.00/1.03/1.15) × `plan_tmul` (1..1.06) | same | **yes** (`:128`) |
+| `car+0x56A` (`CAR_FIELD_DRIVING_CONTROL_MODE`) | officials' mode, lab only | per frame when `ai_lab_drive` (`race_run.c:3478`) | not a profile field; lab only |
+| `obj+0x30` steering | `cur + atan2(lateral, look)` clamped | **no caller** (dead since `71b0816`) | **NO** (`:143`) |
+| `ai_pass` +8%/+5% branch | profile mul/add | **no caller** (`set_ai_pass` never called) | yes, but dead |
+
+`set_ai_pass` is declared (`race_run.h:238`) and defined (`race_run.c:1569`),
+but a repo-wide `grep` finds no call. `gt4_race_run_ai_apply_lateral` is
+declared (`race_run.h:156`) and defined (`ai_decision.c:318`), but a repo-wide
+`grep` finds no call. Both are dead paths.
+
+The planner is real and committed (`5a8b319`), but it writes only `prof+0x04`
+and `prof+0x00`. Where the AI never lifts, those are the two fields measured
+inert (`docs/AI-DIFFICULTY-RESEARCH.md:604-607`): +1.0 m/s of target and a 27%
+brake-trim change produced "byte-identical" pace. The lab trace at
+`docs/AI-LAYER-STUDY.md:184-196` shows a swap, but the doc also says "The
+physical lane move still comes from GT4's own `nearby_follow` ->
+`lane_change`."
+
+---
+
+# PART C — comparison table
+
+| capability | GT4 has it? (evidence) | our layer | verdict | action |
+|---|---|---|---|---|
+| line following / aim point | Yes: `ai.c:845`, `:922`, `:214-236` | none direct; dead lateral apply | DUPLICATE | delete `ai_apply_lateral` |
+| speed-scaled look-ahead | Yes: `aim_distance` `ai.c:457-466`, `:903` | `ai_look_ahead` `ai_decision.c:38-44` | DUPLICATE | delete |
+| rival prediction 1.5–3 s | No (A.8.2) | `ai_predict` `ai_decision.c:49-85` | MISSING IN GT4 | keep only if it drives a real write |
+| full-grid pair pass | Yes: `gt4_cars_nearby` `ai.c:2178-2236` | `ai_aware` pair loop `ai_decision.c:231-287` | DUPLICATE | delete or use for logging only |
+| gap / want-to-pass / corner bucket | Yes: `obj+0x43` `ai.c:278-420`, `obj+0x44` `ai.c:2131-2162` | reads them in `ai_decision.c:213-227`, `:293-308` | DUPLICATE | delete the decision copy |
+| alongside / clearance | Yes: `0x48..0x4f`, `0x58/0x5c` `ai.c:1960-2040` | `clear_l/clear_r` `ai_decision.c:270-285` | DUPLICATE | delete |
+| overtake decision | Yes: `nearby_follow` `ai.c:2131`, `lane_change` `ai.c:2520` | `ai_decide` OVERTAKE `ai_decision.c:130-139` | DUPLICATE | delete |
+| side choice by clearance | Yes: lane choice by `0x1f` + free lanes `ai.c:2571-2578` | `choose_lateral` `ai_decision.c:88-99` | DUPLICATE | delete |
+| continuous lateral offset | Partly: aim offset cap ≤0.5 m `ai.c:964-980` | `lateral_cmd` / `obj+0x30` write | CONFLICT | delete (dead already) |
+| commit before the braking zone | No: commit only <5 m (`ai.c:2140-2142`) | planner triggers at gap<40 m but writes only trims | MISSING IN GT4 | keep, but actuate |
+| abort / back out | Partly: forget >6 m `ai.c:2138`, `0x43` vetoes `ai.c:2544-2557` | ABORT `ai_decision.c:136-139` | DUPLICATE | delete |
+| late braking / planned brake point | Partly: `corner_speed` only if `target<speed` `ai.c:317`; inert on flat field | planner `prof+0x00` add; dead +8% pass | WRAPS | keep the trim, drop the dead extra |
+| computed corner speed | Yes: `section_speed` `ai.c:2312-2404` | none (we only scale the row) | DUPLICATE | none |
+| defence / cover the inside | No for a car behind on line 6 (`ai.c:2530-2543`) | DEFEND `ai_decision.c:145-150`; actuation dead | MISSING IN GT4 | keep decision, actuate via lanes |
+| pace learning | No (A.8.3) | planner lap-time delta `race_game_hud.inc:1027-1135` | MISSING IN GT4 | keep; it is our only new idea |
+| multi-corner setup | No (A.8.4) | `plan_corners=2` `race_game_hud.inc:1119` | MISSING IN GT4 | keep |
+| authored difficulty row | Yes: `gt4_ai_profile_init` `ai.c:2836-2912` | five-field scaling `race_run.c:1435` | WRAPS | keep |
+| external steering write | GT4 owns steering `ai.c:1191-1200` | `obj+0x30` `ai_decision.c:348` | CONFLICT | delete (dead) |
+| steer-rate / steer-gain difficulty | Yes: `prof+0x60/+0x0c` `ai.c:590`, `:1135` | `race_run.c:1435` | WRAPS | keep |
+
+---
+
+# PART D — the smallest layer that makes a faster car decide and complete a pass
+
+## D.1 What the measurement says
+
+A pass cannot be forced by target-speed fields on a flat-out field. GT4's own
+commit is:
+
+```
+nearby_follow: obj+0x51 != id && 0 < closing && gap < 5.0 m  ->  want-to-pass = 1
+lane_change:   pass > 0 && want > 0 && a lane exists          ->  line switch, obj+0x18 = 180
+```
+
+(`ai.c:2140-2142`, `ai.c:2563-2585`). The pace fields that matter for closing
+are engine/grip, not `+0x04`/`+0x00` (measured inert,
+`docs/AI-DIFFICULTY-RESEARCH.md:604-607`); the only field with a measured pace
+delta is `prof+0x6c`, and it is **downward only** (`:607-611`). So the smallest
+honest layer is:
+
+1. Make the **target car slower**, not the hero faster: `target.prof+0x6c =
+   base * 0.94` for a bounded window (measured to bite).
+2. Let the hero close; GT4's own `nearby_follow`/`lane_change` then commits.
+3. Touch nothing else.
+
+## D.2 The layer
+
+**Inputs read (no writes):**
+
+- `obj+0x44` (want-to-pass), `obj+0x51` (rival), `obj+0x43` (corner bucket)
+  from the live model.
+- `CAR_FIELD_COURSE_DISTANCE` and `CAR_SPEED` for both cars (`fields_car.h:94`,
+  `car.h:75`) for the gap/closing.
+- our own lap-time average per car (`race_game_hud.inc:1027-1068`).
+
+**Decision:**
+
+- If `gap < 40 m`, our average lap is faster by `> 0.15 s`, and the decision is
+  overtake/follow, mark the target as "slow this one" for two corners.
+- Write only `target.prof+0x6c` (throttle ceiling) down by a bounded factor
+  (0.94 for the measured bite), or if the hero must stay stock, write nothing
+  and let the natural pace do it.
+
+**Whitelisted writes:** `prof+0x6c` on the car being passed (and, if a
+braking-zone assist is required, `prof+0x04`/`prof+0x00` on the hero). Nothing
+else. `obj+0x30`, `obj+0x44`, `obj+0x51`, `obj+0x58/0x5c`, `obj+0x18` are
+read-only per `docs/AI-LAYER-STUDY.md:136-145`.
+
+**Cancel conditions:**
+
+- `obj+0x44` returns to 0 or `obj+0x51` forgets the rival (gap > 6 m,
+  `ai.c:2138-2139`).
+- `obj+0x18 > 0` — GT4 has committed; restore the target's `prof+0x6c` and let
+  `lane_change` own the move.
+- the target changes (a new `ahead_id`) or the position changes.
+- two corners elapsed or the 8 s expiry (`race_game_hud.inc:1119`, `:1122`).
+
+## D.3 What to delete to get there
+
+- `gt4_race_run_ai_apply_lateral` and its `obj+0x30` write
+  (`ai_decision.c:318-352`, `race_run.h:156`) — dead, not whitelisted.
+- `gt4_race_run_ai_choose_lateral` (`ai_decision.c:88-99`) — duplicate of
+  GT4's lane choice.
+- the `ai_decide` decision copy (`ai_decision.c:103-176`) except the
+  overtake/follow trigger the planner reads.
+- `ai_predict` and the `clear_l/clear_r` pair geometry
+  (`ai_decision.c:49-99`, `:270-285`) unless kept strictly for the lab overlay.
+- the dead `ai_pass` branch (`race_run.c:1470-1483`) and its setter
+  (`race_run.c:1569-1576`) — the pass comes from GT4's `lane_change`, not from
+  an extra profile multiplier.
+- the +8% / +5% pass multipliers; the planner's `prof+0x04`/`prof+0x00` writes
+  may stay as a WRAPS trim, but they must not be sold as the reason the car
+  passes.
+
+Keep: the five-field difficulty write (`race_run.c:1435`) as the WRAPS layer,
+and the planner's pace measurement as the MISSING-IN-GT4 input — but move its
+actuation to `prof+0x6c` on the car being passed, which is the only pace field
+with a measured delta.
+
+---
+
+## Not verified
+
+- Which authored row a given course actually uses (course row vs the
+  `0x00623DC0`/`0x00623E00` fallback). **Unknown — needs measurement:** dump
+  the `row` pointer/bytes at `gt4_ai_profile_init` entry.
+- Whether the planner's two swaps came from the hero's `+0x04/+0x00` trims or
+  entirely from GT4's own lane change. **Unknown — needs measurement:** run
+  the planner with its two writes forced to the baseline and compare swaps.
+- The `AI_SETTINGS+0xF4` runtime value is documented as 1.0
+  (`docs/AI-DIFFICULTY-RESEARCH.md:462`) but is 0 in the file at rest; confirm
+  with a runtime read. **Unknown — needs measurement.**
+- `obj+0x30` and `ai_pass` were verified dead by source grep at HEAD
+  `5a8b319`; no runtime trace was taken because neither is reachable.
