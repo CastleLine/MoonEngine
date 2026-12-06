@@ -736,6 +736,18 @@ static void quad(GLuint tex, int kind, const float x[4], const float y[4], const
     }
 }
 
+void plat_video_view_rect(int *w, int *h, int *x, int *y)
+{
+    if (w)
+        *w = (int)(view_w + .5f);
+    if (h)
+        *h = (int)(view_h + .5f);
+    if (x)
+        *x = (int)(content_x + .5f);
+    if (y)
+        *y = (int)(off_y + .5f);
+}
+
 void plat_video_set_view(float width, float height)
 {
     video_flush2d();

@@ -791,7 +791,7 @@ static void draw_intent_trails(race_game *g, double dt)
     static const gt4_race_run *path_run;
     static float path_off[MOON_MAX_CARS];
     static int path_off_ok[MOON_MAX_CARS];
-    static unsigned path_draw_sec = ~0u;
+    static unsigned path_draw_sec = ~0u, path_vp_sec = ~0u;
     static int path_last_sec[MOON_MAX_CARS];
     static const char *const dec_name[6] = {"CRUISE", "FOLLOW", "OVERTAKE",
                                             "DEFEND", "ABORT", "LET LAPPED BY"};
@@ -823,6 +823,11 @@ static void draw_intent_trails(race_game *g, double dt)
             path_last_sec[i] = -1;
         }
         path_draw_sec = ~0u;
+        path_vp_sec = ~0u;
+    }
+    if (getenv("MOON_AI_LAB_TRACE") && sec != path_vp_sec) {
+        path_vp_sec = sec;
+        fprintf(stderr, "ai path vp: scene=%dx%d hud=640x448\n", g->ai_scene_w, g->ai_scene_h);
     }
     {
         int watch = g->ai_lab_watch;
@@ -837,7 +842,8 @@ static void draw_intent_trails(race_game *g, double dt)
             float pts[PATH_POINTS][2], npts[NORMAL_POINTS][2];
             float anchor[3], arx = 1.f, arz = 0.f;
             float asx = 0.f, asy = 0.f, ansx = 0.f, ansy = 0.f;
-            int np, nn, aok = 0, ansok = 0;
+            float csx = 0.f, csy = 0.f;
+            int np, nn, aok = 0, ansok = 0, cok = 0;
             uint8_t col[4];
             if (!c->present || id < 0 || id >= MOON_MAX_CARS || id != watch)
                 continue;
@@ -883,6 +889,9 @@ static void draw_intent_trails(race_game *g, double dt)
                                                 &asx, &asy, &dep);
                 ansok = race_view_world_to_screen(
                     g->view, (float[3]){anchor[0], anchor[1] + .4f, anchor[2]}, &ansx, &ansy, &dep);
+                cok = race_view_world_to_screen(g->view,
+                                                (float[3]){c->x, c->y + .4f, c->z}, &csx, &csy,
+                                                &dep);
             }
             if (aok) {
                 if (np > 0)
@@ -905,14 +914,24 @@ static void draw_intent_trails(race_game *g, double dt)
             }
             if (np >= 2) {
                 uint8_t band[4] = {col[0], col[1], col[2], 150};
-                float csx, csy, cdep;
-                if (race_view_world_to_screen(g->view, (float[3]){c->x, c->y + .4f, c->z}, &csx,
-                                              &csy, &cdep)) {
+                if (cok) {
                     float conn[2][2] = {{csx, csy}, {pts[0][0], pts[0][1]}};
                     uint8_t cc[4] = {col[0], col[1], col[2], 150};
                     plat_draw_band((const float (*)[2])conn, 2, 2.f, 2.f, cc);
                 }
                 plat_draw_band((const float (*)[2])pts, np, 12.f, 7.f, band);
+                if (cok && getenv("MOON_AI_LAB_TRACE")) {
+                    unsigned frame = gt4_race_run_frames(g->run);
+                    if (frame >= 1020u && frame <= 1200u) {
+                        static unsigned carproj_sec = ~0u;
+                        uint8_t mag[4] = {255, 0, 255, 255};
+                        plat_draw_quad(NULL, csx - 3.f, csy - 3.f, 6.f, 6.f, 0, 0, 1, 1, mag);
+                        if (carproj_sec != sec) {
+                            carproj_sec = sec;
+                            fprintf(stderr, "ai path car-proj: x=%.1f y=%.1f\n", csx, csy);
+                        }
+                    }
+                }
                 if (id == watch)
                     watched_drawn = 1;
                 if (getenv("MOON_AI_LAB_TRACE") && (int)sec != path_last_sec[id]) {
@@ -1052,6 +1071,12 @@ void race_game_draw_hud(race_game *g, double dt)
     race_hud_state s;
     if (!g || !g->ready || !g->run || !g->vol)
         return;
+    {
+        int sw = 0, sh = 0, sx = 0, sy = 0;
+        plat_video_view_rect(&sw, &sh, &sx, &sy);
+        g->ai_scene_w = sw;
+        g->ai_scene_h = sh;
+    }
     /* Original: func_0033F2E8 +0x458..0x49C: scene correction precedes HUD.
        ResultLicense supplies its own correction/saturation through screen;
        do not correct its capture twice. */

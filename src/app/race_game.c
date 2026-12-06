@@ -206,6 +206,7 @@ struct race_game {
     int view_held;
     /* --ai-lab: the debug panel, the breadcrumb and the F5 view cycle. */
     int ai_lab, ai_difficulty, ai_lab_view;
+    int ai_scene_w, ai_scene_h;
     /* the car the lab's HUD, camera and breadcrumb follow (default 0) */
     int ai_lab_watch;
     /* --ai-lab's menu: the selected entry, and the menus' own
