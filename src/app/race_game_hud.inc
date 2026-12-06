@@ -1016,6 +1016,35 @@ static void draw_ai_lab(race_game *g, double dt)
         }
         if (g->lab_act_on)
             lab_act_from_aware(g);
+        for (int i = 0; i < g_lab_aware.n; i++) {
+            const gt4_ai_car *c = &g_lab_aware.car[i];
+            int mode = 0;
+            if (!c->present)
+                continue;
+            if (c->decision == GT4_AI_OVERTAKE && c->ahead_id >= 0 && c->gap >= 2.f &&
+                c->gap <= 14.f)
+                mode = 1;
+            else if (c->decision == GT4_AI_DEFEND && c->behind_id >= 0 &&
+                     c->behind_gap <= 14.f)
+                mode = 2;
+            gt4_race_run_set_ai_pass(g->run, c->id, mode);
+        }
+        if (getenv("MOON_AI_LAB_TRACE")) {
+            static const gt4_race_run *swap_run;
+            static int swap_prev;
+            uint32_t car0 = gt4_race_run_car(g->run, 0);
+            int pos = car0 ? (int)GT4_U8(car0 + CAR_FIELD_POSITION) : 0;
+            if (swap_run != g->run) {
+                swap_run = g->run;
+                swap_prev = 0;
+            }
+            if (pos > 0 && swap_prev > 0 && pos != swap_prev)
+                fprintf(stderr, "ai lab swap: t=%.1f car=0 passed=%d from=%d to=%d\n",
+                        (double)gt4_race_run_frames(g->run) / 60.0, pos < swap_prev, swap_prev,
+                        pos);
+            if (pos > 0)
+                swap_prev = pos;
+        }
     }
     {
         unsigned f = gt4_race_run_frames(g->run), second = f / 60u;

@@ -179,6 +179,15 @@ telemetry 76 px, decision 140 px against the 192 px budget
 `/tmp/logs3.png`, `/tmp/logs3.mp4` (6.0 s 960x540), vanilla A/B 0 pixels;
 the path stays on the racing line with decision colour only.
 
+### Pass execution (lab)
+
+Car 0 now gets the same profile row as the officials; the start log reads
+`ai lab hero profile: car=0 grip=2.28 brake=1.48 throttle=1.02 steer=1.92
+target=1.15`. An OVERTAKE at 2–14 m adds +8% target/throttle and brakes 10 m
+later through the existing profile trims; DEFEND brakes 5 m later. Hero
+RUTHLESS vs field EASY, 60 s: swaps `t=35.0 6->5` and `t=55.7 5->4` (2).
+Hero vs field RUTHLESS, 90 s: 2 swaps. Vanilla A/B: 0 pixels.
+
 ## 6. Gate table
 
 | # | gate | result | number |

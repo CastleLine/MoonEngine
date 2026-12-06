@@ -193,6 +193,8 @@ struct gt4_race_run {
     int ai_lab_no_finish;
     int ai_diff_base_set[MOON_MAX_CARS];
     float ai_diff_base[MOON_MAX_CARS][5];
+    int ai_pass[MOON_MAX_CARS]; /* 0 none, 1 overtake, 2 defend */
+    int ai_hero_profile_logged;
     unsigned frames;                /* display time since the start event, at 60 Hz */
     int aspec_points;               /* func_003C0FF8, computed after the entries start */
     float height[MOON_CONDUCTOR_CARS], travel0[MOON_CONDUCTOR_CARS][4]; /* at the start */
@@ -1434,7 +1436,7 @@ static const float ai_diff_mul[4][AI_DIFF_FIELDS] = {
     {1.00f, 1.12f, 1.15f, 1.10f, 1.03f}, /* HARD */
     /* RUTHLESS: HARD plus the whole awareness/overtake/defence row set.
        The profile writes stay the five measured fields. */
-    {1.02f, 1.16f, 1.22f, 1.14f, 1.05f}, /* RUTHLESS */
+    {1.02f, 1.35f, 1.22f, 1.14f, 1.15f}, /* RUTHLESS */
 };
 static const char *const ai_diff_name[5] = {"VANILLA", "EASY", "MEDIUM", "HARD", "RUTHLESS"};
 
@@ -1461,12 +1463,36 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
         r->ai_diff_base_set[id] = 1;
     }
     for (int k = 0; k < AI_DIFF_FIELDS; k++) {
-        float want = r->ai_diff_base[id][k] * m[k];
-        float now = GT4_F32(prof + ai_diff_offset[k]);
+        float extra = 1.f, want, now;
+        if (r->ai_pass[id] == 1) {
+            /* pass execution: 8% more target/throttle, brake 10 m later
+               through the same profile trims the model already reads */
+            if (k == 0 || k == 4)
+                extra = 1.08f;
+            else if (k == 1)
+                extra = 1.10f;
+        } else if (r->ai_pass[id] == 2) {
+            /* defend: hold inside and brake 5 m later */
+            if (k == 1)
+                extra = 1.05f;
+            else if (k == 3)
+                extra = 1.05f;
+        }
+        want = r->ai_diff_base[id][k] * m[k] * extra;
+        now = GT4_F32(prof + ai_diff_offset[k]);
         if (!(fabsf(now - want) <= 1e-6f * (1.0f + fabsf(want)))) {
             GT4_F32(prof + ai_diff_offset[k]) = want;
             changed = 1;
         }
+    }
+    if (id == 0 && mode == r->ai_hero_difficulty && !r->ai_hero_profile_logged) {
+        r->ai_hero_profile_logged = 1;
+        fprintf(stderr,
+                "ai lab hero profile: car=0 grip=%.2f brake=%.2f throttle=%.2f steer=%.2f "
+                "target=%.2f\n",
+                (double)GT4_F32(prof + 0x0c), (double)GT4_F32(prof + 0x00),
+                (double)GT4_F32(prof + 0x6c), (double)GT4_F32(prof + 0x60),
+                (double)GT4_F32(prof + 0x04));
     }
     if (changed)
         fprintf(stderr, "ai diff: car=%d mode=%s\n", id, ai_diff_name[mode]);
@@ -1510,6 +1536,15 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode)
     r->ai_hero_difficulty = mode;
     ai_diff_apply(r);
 }
+void gt4_race_run_set_ai_pass(gt4_race_run *r, int id, int mode)
+{
+    if (!r || id < 0 || id >= MOON_MAX_CARS)
+        return;
+    if (mode < 0 || mode > 2)
+        mode = 0;
+    r->ai_pass[id] = mode;
+}
+
 void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on)
 {
     uint32_t race;
