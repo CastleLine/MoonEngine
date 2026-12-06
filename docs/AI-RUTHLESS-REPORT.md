@@ -168,6 +168,15 @@ and the gate logs `view_line=... count=2115 aware_n=6 top=1`. Proof
 curve=2.29`; `/tmp/path5.mp4` is 6.0 s 960x540. Vanilla A/B: 0 differing
 pixels.
 
+### Log restyle
+
+The two lab panels are now chamfered telemetry/decision cards in HUD space:
+TELEMETRY x=8 y=56 w=300 h=96, DECISION TRACE x=8 y=158 w=300 h=104, accent
+per difficulty, 5 measured rows each (`src/app/race_game_hud.inc:379-628`).
+Measured widest rows: telemetry 152 px, decision 254 px, both under the
+280 px limit; `/tmp/logs1.png`, `/tmp/logs1.mp4` (6 s 960x540), vanilla A/B
+0 differing pixels.
+
 ## 6. Gate table
 
 | # | gate | result | number |
