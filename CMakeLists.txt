@@ -5,7 +5,7 @@ project(moonengine LANGUAGES C CXX)
 if(DEFINED MOON_VERSION_OVERRIDE)
   set(MOON_VERSION "${MOON_VERSION_OVERRIDE}" CACHE STRING "Release version (X.Y.Z)" FORCE)
 else()
-  set(MOON_VERSION "0.6.0" CACHE STRING "Release version (X.Y.Z)" FORCE)
+  set(MOON_VERSION "0.6.1" CACHE STRING "Release version (X.Y.Z)" FORCE)
 endif()
 # Dev build (default, what we work on): the developer keys (PgUp/PgDn projects,
 # F1/F2 menu roots) and the F4 debug overlay. Stable (OFF): what players get,
