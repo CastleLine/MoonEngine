@@ -985,6 +985,8 @@ static void lab_ai_plans(race_game *g)
     static unsigned plan_expiry[MOON_MAX_CARS];
     static unsigned plan_cooldown[MOON_MAX_CARS];
     static int intent_active[MOON_MAX_CARS], intent_rival[MOON_MAX_CARS];
+    static int intent_start_line[MOON_MAX_CARS], intent_moved[MOON_MAX_CARS];
+    static int intent_last_why[MOON_MAX_CARS];
     static unsigned intent_until[MOON_MAX_CARS], intent_cooldown[MOON_MAX_CARS];
     static float intent_window[MOON_MAX_CARS];
     static float plan_base_ceil[MOON_MAX_CARS];
@@ -1021,6 +1023,9 @@ static void lab_ai_plans(race_game *g)
             plan_cooldown[i] = 0;
             intent_active[i] = 0;
             intent_rival[i] = -1;
+            intent_start_line[i] = -1;
+            intent_moved[i] = 0;
+            intent_last_why[i] = -1;
             intent_until[i] = 0;
             intent_cooldown[i] = 0;
             intent_window[i] = 0.f;
@@ -1132,6 +1137,40 @@ static void lab_ai_plans(race_game *g)
                     else if (w > 60.f)
                         w = 60.f;
                     if (intent_active[id]) {
+                        uint32_t iobj = car ? car + CAR_FIELD_DRIVER_MODEL : 0;
+                        int line = iobj ? (int)GT4_U8(iobj + 0x1c) : -1;
+                        int why = 0;
+                        const char *wn = "open";
+                        if (line != intent_start_line[id])
+                            intent_moved[id] = 1;
+                        if (intent_moved[id]) {
+                            why = 1;
+                            wn = "moved";
+                        } else if (iobj && GT4_U16(iobj + 0x18) > 0) {
+                            why = 2;
+                            wn = "already_followed";
+                        } else if (line == 4) {
+                            why = 3;
+                            wn = "line4";
+                        } else if (line == 3) {
+                            why = 4;
+                            wn = "line3";
+                        } else if (iobj && GT4_F32(iobj + 0x2c) > 0.f) {
+                            why = 5;
+                            wn = "blending";
+                        } else if (iobj && (GT4_U8(iobj + 0x43) == 1 || GT4_U8(iobj + 0x43) == 2 ||
+                                            GT4_U8(iobj + 0x43) == 5)) {
+                            why = 6;
+                            wn = "corner";
+                        } else if (line == 6) {
+                            why = 7;
+                            wn = "middle";
+                        }
+                        if (getenv("MOON_AI_LAB_TRACE") && why != intent_last_why[id]) {
+                            intent_last_why[id] = why;
+                            fprintf(stderr, "ai lane: car=%d rival=%d moved=%d why=%s\n", id,
+                                    intent_rival[id], intent_moved[id], wn);
+                        }
                         if (g_lab_aware.contact) {
                             fprintf(stderr,
                                     "ai intent: car=%d rival=%d gap=%.1f window=%.1f state=abort\n",
@@ -1162,6 +1201,9 @@ static void lab_ai_plans(race_game *g)
                         gt4_race_run_ai_intent(g->run, id, rival_player);
                         intent_active[id] = 1;
                         intent_rival[id] = target;
+                        intent_start_line[id] = car ? (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c) : -1;
+                        intent_moved[id] = 0;
+                        intent_last_why[id] = -1;
                         intent_until[id] = frame + 120u;
                         intent_window[id] = w;
                         fprintf(stderr,

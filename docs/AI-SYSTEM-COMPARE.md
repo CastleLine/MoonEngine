@@ -1091,6 +1091,63 @@ EASY/MEDIUM/HARD/RUTHLESS, but GT4's `lane_change` still does not complete a
 pass there. Gate (b) passes (contact 0 in all). Gate (c) passes: VANILLA has
 0 `ai intent:` lines and A/B is 0 pixels / 0 lab lines.
 
+## D.6 lane_change: every gate, and why it still does not convert
+
+`lane_change` (`ai.c:2613-2690`) tests, in order:
+
+1. `obj+0x18 > 0` is the hold timer; it is decremented (`:2618-2619`).
+2. `line = obj+0x1c`; `line == 4` returns at once (`:2620-2622`).
+3. `line == 3` checks the squeeze flags `obj+0x4b/0x49` or `obj+0x4c/0x4a`; a
+   squeeze slows the car and sets `pass = 0` (`:2623-2638`).
+4. `obj+0x43` in 1/2/5 sets `pass = 0`; 3/4 with line 1/2 sets `pass = -1`
+   (`:2639-2648`).
+5. `want = obj+0x18 > 0 ? 0 : obj+0x44` (`:2649`).
+6. `obj+0x2c > 0` (line blend in progress) sets `pass = 0` (`:2650`).
+7. replay mode can veto a pass (`:2651-2652`).
+8. With `pass > 0 && want > 0`, it reads `lane_left/lane_right`
+   (`:2588-2606`), extends two lanes, and chooses `to` from `obj+0x1f`
+   (section kind 1 left, 2 right) and `obj+0x43` (`:2653-2666`).
+9. If `to >= 0`, it calls `gt4_ai_line_switch(obj, to, 0)`, writes
+   `obj+0x18 = 180`, cuts throttle by `(1 - want)`, and logs the switch
+   (`:2667-2676`).
+10. `!pass` returns (`:2677-2678`); any of `obj+0x48/0x4c/0x4a/0x49/0x4b`
+    returns (`:2679-2682`); `line == 6` returns (`:2683-2684`); otherwise it
+    switches back to line 6 (`:2685-2690`).
+
+Fields written when it moves: `obj+0x1c` (new line), `obj+0x21` (old line),
+`obj+0x2c` (blend), `obj+0x18` (180), and through `line_enter/line_advance`
+`obj+0x1d`, `obj+0x1e`, `obj+0x1f`, `obj+0x24`, `obj+0x28`; throttle is
+scaled at `obj+0x34` (`:2568-2583`, `:2500-2535`, `:2676`).
+
+Runtime, HARD field, 60 s: 13 intents, **8 `moved=1`**, 0 swaps. The refusal
+reasons seen were `already_followed` (`obj+0x18 > 0`) and `middle` (`line 6`);
+no `line3`, `line4`, `blending` or `corner` refusal was seen. So the blocker
+is **not** lane_change: it does move the car. The pass still does not complete
+a position change.
+
+| field | intents | moved=1 | swaps | contact |
+|---|---|---|---|---|
+| VANILLA | 0 | 0 | 0 | 0 |
+| EASY | 11 | 5 | 0 | 0 |
+| MEDIUM | 12 | 4 | 0 | 0 |
+| HARD | 13 | 8 | 0 | 0 |
+| RUTHLESS | 15 | 10 | 2 | 0 |
+
+Examples (HARD/RUTHLESS):
+
+```
+ai lane: car=3 rival=2 moved=1 why=moved
+ai lane: car=4 rival=3 moved=0 why=already_followed
+ai lane: car=2 rival=1 moved=0 why=middle
+ai lab swap: t=58.9 car=1 passed=0 from=1 to=2
+ai lab swap: t=58.9 car=2 passed=1 from=2 to=1
+```
+
+The intent already drives lane_change to write the same fields it writes on
+its own; a second forced write would duplicate that and cannot supply the
+missing position gain. Gate (a) still fails (only RUTHLESS swaps); contact is
+0 everywhere; VANILLA has 0 intents and A/B is 0 pixels / 0 lab lines.
+
 ---
 
 ## Not verified

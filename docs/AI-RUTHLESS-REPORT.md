@@ -205,7 +205,9 @@ equal RUTHLESS field: `t=58.3 car=3 3->4`, `car=4 4->3`, with restore
 A/B 0 pixels. The speed field was wrong (raw ~18–22 m/s constant); the lab
 now uses a four-frame progress-derived speed. Guest intent writes
 (`obj+0x51/0x44`) fire in EASY/MEDIUM/HARD/RUTHLESS (13/10/16/13), but swaps
-occur only in RUTHLESS (2), so the three-mode swap gate still fails.
+occur only in RUTHLESS (2). `lane_change` does move the car (HARD: 13
+intents, 8 moved=1), so the blocker is not lane refusal; the pass still does
+not gain a place. The three-mode swap gate fails.
 
 ## 6. Gate table
 
