@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define UPDATE_REPO "Jonhline/MoonEngine"
+#define UPDATE_REPO "CastleLine/MoonEngine"
 #ifdef _WIN32
 #define UPDATE_ASSET_SUFFIX "-win64.zip"
 #else
