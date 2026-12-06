@@ -109,7 +109,7 @@ typedef struct {
     float pred_x, pred_z, pred_progress, pred_speed, pred_horizon, pred_gap;
     /* lateral clearance each side (metres), the continuous command, and the
        value actually applied to the driven car this frame */
-    float clear_l, clear_r, lateral_cmd, applied_lateral;
+    float clear_l, clear_r;
     int decision, reason;
     float margin;
 } gt4_ai_car;
@@ -147,14 +147,8 @@ int gt4_race_run_ai_aware(struct gt4_race_run *r, gt4_ai_awareness *out, int agg
 float gt4_race_run_ai_look_ahead(const struct gt4_race_run *r, const gt4_ai_car *c);
 /* Project every car 1.5..3 s forward from speed + line curvature. */
 void gt4_race_run_ai_predict(gt4_ai_awareness *a);
-/* The continuous lateral offset chosen for car i, clamped by the floor. */
-float gt4_race_run_ai_choose_lateral(gt4_ai_awareness *a, int i);
 /* The decision for car i: one of the GT4_AI_* values. Fills reason/margin. */
 int gt4_race_run_ai_decide(gt4_ai_awareness *a, int i, int aggression);
-/* Apply a decision's lateral offset to the driven car's model steering.
-   Lab only, non-vanilla, CRUISE never writes. Returns the applied offset. */
-float gt4_race_run_ai_apply_lateral(struct gt4_race_run *r, int id, float lateral,
-                                    float clear_l, float clear_r, int aggression);
 /* 1 when the last open refused phantoms because the mode was vanilla. */
 int gt4_race_run_phantoms_refused(const struct gt4_race_run *r);
 const gt4_course_gadgets *gt4_race_run_objects(const gt4_race_run *run);
@@ -233,13 +227,7 @@ void gt4_race_run_set_ai_hero_difficulty(gt4_race_run *r, int mode);
    instead of the caller's controller. Lab only; a normal race is untouched.
    The lab also lifts the session's lap limit so the race never finishes. */
 void gt4_race_run_set_ai_lab_drive(gt4_race_run *r, int on);
-/* Lab pass execution: 0 none, 1 overtake, 2 defend. Re-applied by the
-   difficulty layer through the same five profile fields. */
-void gt4_race_run_set_ai_pass(gt4_race_run *r, int id, int mode);
-/* Lab planner: apply a target-speed multiplier and brake-trim add through
-   the whitelisted profile fields; active=0 restores the baseline. */
-void gt4_race_run_set_ai_plan(gt4_race_run *r, int id, int active, float target_mul,
-                              float brake_add);
+
 /* 1 while the lab is driving car 0; a normal race always reports 0. */
 int gt4_race_run_ai_lab_drive(const gt4_race_run *r);
 /* The lap count the race was configured with before the lab lifted it, or

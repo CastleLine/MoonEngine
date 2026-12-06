@@ -992,6 +992,48 @@ and the planner's pace measurement as the MISSING-IN-GT4 input — but move its
 actuation to `prof+0x6c` on the car being passed, which is the only pace field
 with a measured delta.
 
+### D.3 status — what was actually deleted at `5a8b319` + this change
+
+- Deleted `gt4_race_run_ai_apply_lateral`, its `obj+0x30` write and header
+  declaration.
+- Deleted `gt4_race_run_ai_choose_lateral`; `lateral_cmd`/`applied_lateral`
+  removed from the awareness row.
+- `ai_decide` is now overlay-only: the planner reads its OVERTAKE/FOLLOW
+  trigger, and nothing in the race step calls it. `ai_predict` and
+  `clear_l/clear_r` are used only by the lab HUD and that trigger; no race
+  path reads them.
+- Deleted the `ai_pass` branch, its setter and the +8% / +5% multipliers.
+- Deleted the planner's `prof+0x04` / `prof+0x00` writes; the planner now only
+  measures pace, chooses a side and logs. No normal path writes `prof+0x6c`.
+  The 0.94 ceiling slow exists only as a test-harness idea and is not shipped.
+- Added `--ai-lab-commit-m <f>`: lab-only scale of the `nearby_follow` 5.0 m
+  distance gate (`ai.c:2147`), default 5.0, `0` restores the original.
+
+## D.4 Measured commit windows (equal field, 60 s)
+
+Hero RUTHLESS vs field RUTHLESS, one-make R34, Tsukuba, 640x448. Lap column is
+the planner's projected lap (`avg3` had no completed 3-lap sample in 60 s).
+
+| window | swaps | contact frames | lane switches | plans | commits | restores | car0 pace |
+|---|---|---|---|---|---|---|---|
+| 5 m | 2 | 0 | 63 | 5 | 3 | 5 | lap 16.28, avg3 0.00 |
+| 8 m | 4 | 0 | 62 | 8 | 6 | 8 | lap 16.28, avg3 0.00 |
+| 12 m | 4 | 0 | 60 | 6 | 4 | 6 | lap 16.26, avg3 0.00 |
+
+All restores printed `ceil=1.019 (base=1.019)` — the target's `prof+0x6c` was
+never changed.
+
+**Causality gate: FAILED.** The plans committed at t=6.5–13.6 s, but the
+swaps landed at t=49.3–58.5 s, so no `ai lab swap:` is within 12 s of a
+matching `ai plan commit:`. The swaps come from the wider GT4 commit gate, not
+from a timely planner commit. Measured honestly: 12 m produced the most
+fighting (4 swaps, including car 0 at t=50.1) with 0 contact frames and the
+same lane-switch rate as 5 m; 5 m is the stock-safe default. The planner's
+pace deltas did not themselves create the swaps.
+
+90 s hero HARD vs field RUTHLESS (default 5 m): 6 swaps, 0 contact frames, 71
+lane switches; final order `[2,1,4,5,3,0]`.
+
 ---
 
 ## Not verified

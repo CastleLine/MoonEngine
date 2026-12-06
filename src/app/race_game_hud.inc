@@ -335,7 +335,7 @@ static void lab_act_from_aware(race_game *g)
             lab_act_add(g, text);
         }
         if (c->decision != prev) {
-            const char *side = c->lateral_cmd >= 0.f ? "right" : "left";
+            const char *side = c->clear_r >= c->clear_l ? "right" : "left";
             if (c->decision >= 0 && c->decision < 6)
                 g->lab_act_count[c->decision]++;
             switch (c->decision) {
@@ -481,7 +481,7 @@ static void draw_lab_calc(race_game *g, double dt)
     closing = c->closing;
     ttc = closing > .005f ? gap / closing : -1.f;
     floor = 1.2f + .15f * (float)g->lab_aggression;
-    side = c->lateral_cmd >= 0.f ? c->clear_r : c->clear_l;
+    side = c->clear_r >= c->clear_l ? c->clear_r : c->clear_l;
     lat = fmaxf(0.f, side - floor);
     look = c->look_ahead > 1.f ? c->look_ahead : fminf(fmaxf(c->speed * 2.2f, 18.f), 90.f);
     steer = look > .01f ? atan2f(lat, look) : 0.f;
@@ -866,41 +866,9 @@ static void draw_intent_trails(race_game *g, double dt)
                     continue;
                 p0_d = target_d;
             }
-            a = (start_idx + 2) % line->count;
-            b = (start_idx + 12) % line->count;
-            t0x = line->points[a][0] - line->points[start_idx][0];
-            t0z = line->points[a][2] - line->points[start_idx][2];
-            t1x = line->points[b][0] - line->points[a][0];
-            t1z = line->points[b][2] - line->points[a][2];
-            turn = t0x * t1z - t0z * t1x;
-            cmd = 0.f;
-            if (c->decision == GT4_AI_OVERTAKE)
-                cmd = c->lateral_cmd >= 0.f ? 2.4f : -2.4f;
-            else if (c->decision == GT4_AI_DEFEND)
-                cmd = turn > 1e-5f ? -1.8f : turn < -1e-5f ? 1.8f : 0.f;
-            else if (c->decision == GT4_AI_FOLLOW)
-                cmd = .6f;
-            clear_side = cmd >= 0.f ? c->clear_r : c->clear_l;
-            cap = fminf(1.2f, fmaxf(0.2f, clear_side - 1.0f));
-            if (cmd != 0.f)
-                target = (cmd > 0.f ? 1.f : -1.f) * fminf(fabsf(cmd), cap);
-            else
-                target = 0.f;
-            if (!path_off_ok[id]) {
-                path_off[id] = target;
-                path_off_ok[id] = 1;
-            } else {
-                path_off[id] += (target - path_off[id]) * smooth;
-            }
-            if (cmd != 0.f)
-                path_off[id] = fminf(fmaxf(path_off[id], -cap), cap);
-            (void)target;
-            (void)cap;
-            (void)clear_side;
-            (void)cmd;
-            off = 0.f; /* colour carries the decision; the line stays on the road */
             intent_colour(c->decision, col);
-            np = path_build(g->view, line, start_idx, off, 45.f, course_len, pts,
+            (void)off;
+            np = path_build(g->view, line, start_idx, 0.f, 45.f, course_len, pts,
                             PATH_POINTS - 1, &len, &curve);
             nn = path_build(g->view, line, start_idx, 0.f, 30.f, course_len, npts,
                             NORMAL_POINTS - 1, NULL, NULL);
@@ -979,6 +947,20 @@ static void draw_intent_trails(race_game *g, double dt)
     }
 }
 
+static float lab_profile_ceil(uint32_t car)
+{
+    uint32_t sess, prof;
+    int player;
+    if (!car)
+        return 0.f;
+    sess = GT4_U32(car + CAR_SESSION);
+    if (!sess)
+        return 0.f;
+    player = (int)GT4_U8(car + CAR_PLAYER);
+    prof = GT4_U32(sess + 0x10024u + (uint32_t)player * 4u);
+    return prof ? GT4_F32(prof + 0x6c) : 0.f;
+}
+
 /* Lab pace estimate and pass planner. Pace is a projected lap from each
    car's own progress, or the rolling real lap times once they exist. */
 static void lab_ai_plans(race_game *g)
@@ -992,8 +974,9 @@ static void lab_ai_plans(race_game *g)
     static int plan_corners[MOON_MAX_CARS], plan_start_pos[MOON_MAX_CARS];
     static int plan_last_section[MOON_MAX_CARS];
     static unsigned plan_expiry[MOON_MAX_CARS];
-    static float plan_tmul[MOON_MAX_CARS], plan_badd[MOON_MAX_CARS];
-    static unsigned pace_print_sec = ~0u, plan_last_frame = ~0u;
+    static float plan_base_ceil[MOON_MAX_CARS];
+    static int plan_commit_logged[MOON_MAX_CARS];
+    static unsigned pace_print_sec = ~0u;
     float course_len;
     unsigned frame, sec;
     if (!g || !g->run || !g->ai_lab || g_lab_aware.n <= 0)
@@ -1020,10 +1003,10 @@ static void lab_ai_plans(race_game *g)
             plan_start_pos[i] = 0;
             plan_last_section[i] = -1;
             plan_expiry[i] = 0;
-            plan_tmul[i] = 1.f;
-            plan_badd[i] = 0.f;
+            plan_base_ceil[i] = 0.f;
+            plan_commit_logged[i] = 0;
         }
-        pace_print_sec = plan_last_frame = ~0u;
+        pace_print_sec = ~0u;
     }
     for (int i = 0; i < g_lab_aware.n; i++) {
         const gt4_ai_car *c = &g_lab_aware.car[i];
@@ -1081,6 +1064,12 @@ static void lab_ai_plans(race_game *g)
             if (plan_active[id]) {
                 int abort = 0;
                 const char *why = NULL;
+                uint32_t obj = car ? car + CAR_FIELD_DRIVER_MODEL : 0;
+                if (!plan_commit_logged[id] && obj && GT4_U16(obj + 0x18) > 0) {
+                    plan_commit_logged[id] = 1;
+                    fprintf(stderr, "ai plan commit: car=%d target=%d t=%.1f\n", id,
+                            plan_target[id], (double)frame / 60.0);
+                }
                 if (g_lab_aware.contact) {
                     abort = 1;
                     why = "contact";
@@ -1098,10 +1087,15 @@ static void lab_ai_plans(race_game *g)
                         abort = 1;
                 }
                 if (abort) {
+                    uint32_t tc = plan_target[id] >= 0 && plan_target[id] < g_lab_aware.n
+                                      ? g_lab_aware.car[plan_target[id]].car
+                                      : 0;
+                    float cur = lab_profile_ceil(tc);
                     if (why)
                         fprintf(stderr, "ai plan abort: car=%d reason=%s\n", id, why);
+                    fprintf(stderr, "ai plan restore: car=%d ceil=%.3f (base=%.3f)\n",
+                            plan_target[id], (double)cur, (double)plan_base_ceil[id]);
                     plan_active[id] = 0;
-                    gt4_race_run_set_ai_plan(g->run, id, 0, 1.f, 0.f);
                 } else if (target >= 0 && target < g_lab_aware.n) {
                     delta = avg - pace_avg[target];
                     gap = c->gap;
@@ -1112,23 +1106,19 @@ static void lab_ai_plans(race_game *g)
                 if (delta < -.15f && gap < 40.f &&
                     (c->decision == GT4_AI_OVERTAKE || c->decision == GT4_AI_FOLLOW)) {
                     const char *side = c->clear_l > c->clear_r ? "left" : "right";
+                    uint32_t tc = g_lab_aware.car[target].car;
                     plan_active[id] = 1;
                     plan_target[id] = target;
                     plan_corners[id] = 2;
                     plan_start_pos[id] = pos;
                     plan_last_section[id] = sec_now;
                     plan_expiry[id] = frame + 8u * 60u;
-                    plan_tmul[id] = 1.f + fminf(.06f, -delta * .06f);
-                    plan_badd[id] = fminf(.03f, -delta * .03f);
-                    gt4_race_run_set_ai_plan(g->run, id, 1, plan_tmul[id], plan_badd[id]);
+                    plan_base_ceil[id] = lab_profile_ceil(tc);
+                    plan_commit_logged[id] = 0;
                     fprintf(stderr,
-                            "ai plan: car=%d target=%d delta=%.2f gap=%.1f side=%s corners=%d\n",
-                            id, target, (double)delta, (double)gap, side, plan_corners[id]);
+                            "ai plan: car=%d target=%d delta=%.2f gap=%.1f ceil=%.3f\n", id,
+                            target, (double)delta, (double)gap, (double)plan_base_ceil[id]);
                 }
-            } else if (plan_active[id]) {
-                plan_tmul[id] = 1.f + fminf(.06f, fmaxf(0.f, -delta * .06f));
-                plan_badd[id] = fminf(.03f, fmaxf(0.f, -delta * .03f));
-                gt4_race_run_set_ai_plan(g->run, id, 1, plan_tmul[id], plan_badd[id]);
             }
         }
     }
@@ -1236,9 +1226,7 @@ static void draw_ai_lab(race_game *g, double dt)
                             g->lab_contact_frames, g->lab_act_count[0],
                             g->lab_act_count[1], g->lab_act_count[2], g->lab_act_count[3],
                             g->lab_act_count[4], g->lab_act_count[5],
-                            g_lab_aware.n > 0 ? g_lab_aware.car[0].decision : -1,
-                            g_lab_aware.n > 0 ? g_lab_aware.car[0].lateral_cmd : 0.f,
-                            g_lab_aware.n > 0 ? g_lab_aware.car[0].applied_lateral : 0.f);
+                            g_lab_aware.n > 0 ? g_lab_aware.car[0].decision : -1, 0.f, 0.f);
                 }
             }
         }

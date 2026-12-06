@@ -24,6 +24,7 @@
 #include "race_game.h"
 #include "race_hud.h"
 #include "race_run.h"
+#include "car.h"
 #include "boot_notice.h"
 #include "loading_screen.h"
 #include "menu.h"
@@ -4841,6 +4842,17 @@ int main(int argc, char **argv)
             race_game_set_ai_lab_hero(mode);
             continue;
         } /* --ai-lab only: car 0's own difficulty */
+        if (!strcmp(argv[i], "--ai-lab-commit-m")) {
+            char *end;
+            double v;
+            if (++i >= argc)
+                return 2;
+            v = strtod(argv[i], &end);
+            if (*argv[i] == 0 || *end || v < 0 || v > 100)
+                return 2;
+            gt4_ai_set_lab_commit_m((float)v);
+            continue;
+        } /* lab only: GT4's nearby_follow commit distance */
         if (!strcmp(argv[i], "--ai-lab-one-make")) {
             if (++i >= argc || !*argv[i] || strlen(argv[i]) > 80)
                 return 2;

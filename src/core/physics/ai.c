@@ -24,6 +24,13 @@
 
 #define LINE_MAGIC 0x4e4c4441u  /* "ADLN" */
 #define AI_SETTINGS 0x00623e50u /* +4 blend mode, +5 aim offsets, +8 grip limit, +0xb, +0x74.. */
+static float lab_commit_m = 5.0f;
+
+void gt4_ai_set_lab_commit_m(float m)
+{
+    lab_commit_m = m > 0.f ? m : 5.0f;
+    fprintf(stderr, "ai lab commit: %.1f m\n", (double)lab_commit_m);
+}
 
 static float ps2_sqrt(float x)
 {
@@ -2137,7 +2144,7 @@ static void nearby_follow(uint32_t a, uint32_t b, float gap, float closing)
     id = GT4_U8(b + 0x544);
     if ((int8_t)OU8(0x51) == id && K(0x40c00000u) < gap)
         nearby_forget(a, b);
-    if ((int8_t)OU8(0x51) != id && 0 < closing && gap < K(0x40a00000u)) {
+    if ((int8_t)OU8(0x51) != id && 0 < closing && gap < lab_commit_m) {
         w = K(0x40000000u);
         follow = id;
     } else if (K(0x40b1c71bu) < closing) {
