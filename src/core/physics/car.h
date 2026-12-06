@@ -433,6 +433,8 @@ void gt4_ai_pedals(uint32_t obj, float v, float k);                   /* func_00
    speed*k windows, and the 2 s contact block. A normal race leaves k at 0. */
 void gt4_ai_set_lab_commit_m(float m);
 void gt4_ai_set_lab_commit_t(int player, float t);
+void gt4_ai_set_lab_pace(int player, float m);
+void gt4_ai_set_lab_pace_override(float m);
 void gt4_ai_reset_lab_commit(void);
 void gt4_ai_abort_pass(uint32_t car);
 void gt4_car_driver(uint32_t car, uint32_t buf);

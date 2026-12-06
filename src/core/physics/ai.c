@@ -27,6 +27,8 @@
 /* Lab commit window: manual override >=0 (0 = stock 5.0), or auto
    clamp(speed * k_mode, 3, 18) per car. Normal races leave k at 0. */
 static int lab_commit_manual = -1;
+static float lab_pace[16] = {1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f,1.f};
+static float lab_pace_override; /* 0 = off; else every car uses this */
 static float lab_commit_t[16];
 static int lab_commit_block[16];
 static float lab_speed[16];
@@ -44,6 +46,26 @@ void gt4_ai_set_lab_commit_t(int player, float t)
 {
     if (player >= 0 && player < 16)
         lab_commit_t[player] = t > 0.f ? t : 0.f;
+}
+
+void gt4_ai_set_lab_pace(int player, float m)
+{
+    if (player >= 0 && player < 16)
+        lab_pace[player] = m > 0.f ? m : 1.f;
+}
+
+void gt4_ai_set_lab_pace_override(float m)
+{
+    lab_pace_override = m > 0.f ? m : 0.f;
+    fprintf(stderr, "ai lab pace: override %.3f\n", (double)lab_pace_override);
+}
+
+static float lab_pace_for(uint32_t car)
+{
+    int player = (int)GT4_U8(car + CAR_PLAYER);
+    if (lab_pace_override > 0.f)
+        return lab_pace_override;
+    return player >= 0 && player < 16 ? lab_pace[player] : 1.f;
 }
 
 void gt4_ai_reset_lab_commit(void)
@@ -2488,6 +2510,7 @@ static float section_speed(uint32_t obj, int sec)
     if (!GT4_U8(params + (uint32_t)surf + 0xf98))
         trim = trim * gt4_curve_eval(gt4_ptr(0x00623fa8u), GT4_F32(params + 0x418));
     v = trim * f + base;
+    v = v * lab_pace_for(car);
     top = GT4_F32(params + 0xfd8);
     if (top < v)
         return top;

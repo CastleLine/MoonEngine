@@ -4910,6 +4910,17 @@ int main(int argc, char **argv)
             race_game_set_ai_lab_defend((int)n);
             continue;
         } /* lab defence layer on/off */
+        if (!strcmp(argv[i], "--ai-lab-pace")) {
+            char *end;
+            double v;
+            if (++i >= argc)
+                return 2;
+            v = strtod(argv[i], &end);
+            if (*argv[i] == 0 || *end || v < 0.5 || v > 1.5)
+                return 2;
+            gt4_ai_set_lab_pace_override((float)v);
+            continue;
+        } /* lab only: one multiplier on every car's final section target */
         if (!strcmp(argv[i], "--ai-lab-commit-m")) {
             char *end;
             double v;

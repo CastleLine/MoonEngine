@@ -1427,3 +1427,33 @@ VANILLA A/B: 0 differing pixels, 0 lab lines.
   with a runtime read. **Unknown — needs measurement.**
 - `obj+0x30` and `ai_pass` were verified dead by source grep at HEAD
   `5a8b319`; no runtime trace was taken because neither is reachable.
+
+## D.13 Difficulty target-speed lever (2026-12-06)
+
+The AI target comes from `section_speed()` (`src/core/physics/ai.c:2405`):
+line point (`2412`), surface/radius (`2414`), tyre grip (`2420-2429`), radius
+and banking (`2445-2454`), `prof+0x70`/`prof+0x74` (`2455-2461`), skill
+`obj+0xb8`, base `prof+8`, trim `prof+4` (`2462-2466`), then
+`v = trim * f + base` (`2490`), capped by `params+0xfd8` and the 20 km/h floor
+(`2491-2495`). The final target is stored at `OF(0x28)` in `line_advance`
+(`2524`) and `line_enter` (`2551`); the physics reads `target = OF(0x28)`
+(`1648`).
+
+Lab lever: `v = v * lab_pace_for(car);` at `2490`; `--ai-lab-pace <mult>`
+defaults to 1.0 and leaves vanilla untouched. Clean leader, car 1, R34,
+one-make, Tsukuba, 120 s:
+
+| mult | lap |
+|---|---|
+| 0.90 | 67.48 |
+| 0.95 | 66.16 |
+| 1.00 | 65.08 |
+| 1.05 | 64.63 |
+| 1.10 | 67.39 |
+
+0.90–1.05 is monotonic; 1.10 reverses, so the mode ladder was not shipped.
+The attempted all-car five-mode table (pace wired for the run) is not
+monotonic: easy 70.59–72.69, medium 66.79–68.43, hard 64.33–66.21, vanilla
+64.50–66.43, ruthless 68.89–73.39; ruthless swaps 68, others 0, contact 0.
+The 1.10 ruthless commit window plus defence/traffic dominates the 1.05 pace
+multiplier. Mode pace table reverted; the lab lever remains.

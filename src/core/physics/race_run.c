@@ -185,7 +185,8 @@ struct gt4_race_run {
        a reset cannot compound the factors. */
     int ai_difficulty;
     int ai_hero_difficulty; /* --ai-lab-hero: car 0's own profile mode, 0 vanilla */
-    int ai_all_difficulty;  /* --ai-lab-all: one profile mode for every car, 0 off */
+    int ai_all_difficulty;  /* --ai-lab-all: one profile mode for every car */
+    int ai_all_active;      /* --ai-lab-all requested, including vanilla (0) */
     int ai_lab_drive;       /* --ai-lab: car 0 runs the officials' model, not the pad */
     /* --ai-lab: the race has no finish. The session's finish line is
        ignored, so the lap counter passes the course's configured count;
@@ -1454,10 +1455,15 @@ static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
     uint32_t sess = GT4_U32(car + CAR_SESSION);
     int player = (int)GT4_U8(car + CAR_PLAYER);
     uint32_t prof = sess ? GT4_U32(sess + 0x10024u + (uint32_t)player * 4u) : 0;
-    const float *m = ai_diff_mul[mode - 1];
+    const float *m = mode > 0 ? ai_diff_mul[mode - 1] : NULL;
     int changed = 0;
     if (!prof || id < 0 || id >= MOON_MAX_CARS)
         return;
+    if (mode == 0) {
+        int player = (int)GT4_U8(car + CAR_PLAYER);
+        gt4_ai_set_lab_pace(player, 1.f);
+        return;
+    }
     if (!r->ai_diff_base_set[id]) {
         for (int k = 0; k < AI_DIFF_FIELDS; k++)
             r->ai_diff_base[id][k] = GT4_F32(prof + ai_diff_offset[k]);
@@ -1506,9 +1512,10 @@ static void ai_diff_apply(gt4_race_run *r)
                 gt4_ai_set_lab_commit_t(player, mode >= 0 && mode <= 4 ? tmode[mode] : 0.f);
             }
     }
-    if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0 && r->ai_all_difficulty <= 0)
-        return; /* vanilla: zero writes, no snapshot */
-    if (r->ai_all_difficulty > 0) {
+    if (r->ai_difficulty <= 0 && r->ai_hero_difficulty <= 0 && !r->ai_all_active) {
+        return; /* vanilla: zero mode writes, no snapshot */
+    }
+    if (r->ai_all_active) {
         for (int i = 0; i < r->cars; i++)
             ai_diff_car(r, i, r->cond + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE,
                         r->ai_all_difficulty);
@@ -1561,6 +1568,7 @@ void gt4_race_run_set_ai_all_difficulty(gt4_race_run *r, int mode)
     else if (mode > 4)
         mode = 4;
     r->ai_all_difficulty = mode;
+    r->ai_all_active = 1;
     ai_diff_apply(r);
 }
 
