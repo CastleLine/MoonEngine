@@ -792,6 +792,11 @@ bool Context::resize_swapchain()
     VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = surface;
     info.minImageCount = caps.minImageCount + 1;
+    if (const char *extra_images = getenv("MOON_VK_IMAGES")) {
+        int wanted = atoi(extra_images);
+        if (wanted > 0)
+            info.minImageCount = (uint32_t)wanted;
+    }
     if (caps.maxImageCount && info.minImageCount > caps.maxImageCount)
         info.minImageCount = caps.maxImageCount;
     info.imageFormat = chosen.format;
@@ -860,8 +865,10 @@ void Context::present()
         reset_submission();
     }
     uint32_t index;
+    uint64_t acq_begin = SDL_GetPerformanceCounter();
     VkResult result =
         vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
+    uint64_t acq_end = SDL_GetPerformanceCounter();
     if (result == VK_ERROR_SURFACE_LOST_KHR) {
         surface_lost = true;
         recreate_surface();
@@ -934,6 +941,19 @@ void Context::present()
     result = vkQueuePresentKHR(queue, &info);
     statistics.last_present_ns = (SDL_GetPerformanceCounter() - present_start) * 1000000000ull /
                                  SDL_GetPerformanceFrequency();
+    if (getenv("MOON_VK_TIMING")) {
+        static double acq_ms, pres_ms;
+        static unsigned timing_n;
+        acq_ms += (double)(acq_end - acq_begin) * 1000.0 /
+                  (double)SDL_GetPerformanceFrequency();
+        pres_ms += (double)statistics.last_present_ns / 1e6;
+        if (++timing_n >= 60) {
+            fprintf(stderr, "vk timing: acquire=%.2f ms present=%.2f ms over %u frames\n",
+                    acq_ms / timing_n, pres_ms / timing_n, timing_n);
+            acq_ms = pres_ms = 0;
+            timing_n = 0;
+        }
+    }
     if (result == VK_ERROR_SURFACE_LOST_KHR) {
         /* The frame reached a surface Android already took away. Rebuild it
            now so the next frame has somewhere to go; never throw here. */
