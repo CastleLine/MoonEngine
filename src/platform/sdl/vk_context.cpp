@@ -198,6 +198,9 @@ void Context::begin()
 {
     if (recording)
         return;
+    /* A command buffer cannot be re-begun while its submission is in flight. */
+    if (pending)
+        reset_submission();
     VkCommandBufferBeginInfo info{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(command, &info), "vkBeginCommandBuffer");
@@ -236,7 +239,11 @@ void Context::flush()
     check(vkQueueSubmit(queue, 1, &submit, fence), "vkQueueSubmit");
     statistics.submissions++;
     pending = true;
-    reset_submission();
+    recording = false;
+    /* Deferred: leave this submission in flight and reuse the spare next.
+       NO_DEFER (or a profiling build) keeps the original immediate wait. */
+    if (!defer_submission)
+        reset_submission();
 }
 void Context::reset_submission()
 {
@@ -479,6 +486,9 @@ size_t Context::reserve(size_t bytes, size_t alignment)
     size_t offset = (arena_used + alignment - 1) / alignment * alignment;
     if (offset + bytes > arena.size || descriptor_count >= 8000) {
         flush();
+        /* The staging arena is part of the submission just queued. */
+        if (defer_submission && pending)
+            reset_submission();
         offset = 0;
     }
     if (bytes > arena.size)
@@ -572,6 +582,9 @@ void Context::read(Image &im, int x, int y, int w, int h, GLenum format, void *p
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
                          &host, 0, nullptr, 0, nullptr);
     flush();
+    /* Host readback must not touch the buffer before its copy finishes. */
+    if (defer_submission && pending)
+        reset_submission();
     auto *src = (uint8_t *)readback.mapped;
     int channels = format == GL_RGB ? 3 : 4;
     size_t stride = ((size_t)w * channels + state.pack_alignment - 1) / state.pack_alignment *
@@ -840,6 +853,12 @@ void Context::present()
         return;
     if (split_present)
         flush();
+    /* Record the present blit into the spare while the frame just flushed
+       renders; only the older submission is waited on before it is reused. */
+    if (defer_submission && pending) {
+        swap_submission();
+        reset_submission();
+    }
     uint32_t index;
     VkResult result =
         vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
@@ -928,8 +947,10 @@ void Context::present()
         reset_submission();
     else {
         statistics.frame_rotations++;
-        swap_submission();
-        reset_submission();
+        if (!defer_submission) {
+            swap_submission();
+            reset_submission();
+        }
     }
 }
 void Context::close()
@@ -1023,6 +1044,7 @@ extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
     c.split_present = getenv("MOON_VK_SPLIT_PRESENT") != nullptr;
     c.uncached_descriptors = getenv("MOON_VK_UNCACHED_DESCRIPTORS") != nullptr;
     c.low_latency = getenv("MOON_VK_LOW_LATENCY") != nullptr;
+    c.defer_submission = getenv("MOON_VK_NO_DEFER") == nullptr;
     c.repeat_commands = getenv("MOON_VK_REPEAT_COMMANDS") != nullptr;
     c.profile_draws = getenv("MOON_VK_PROFILE_DRAWS") != nullptr ||
                       getenv("MOON_GPU_PROFILE") != nullptr ||
@@ -1124,6 +1146,10 @@ extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
         } else if (getenv("MOON_GPU_PROFILE")) {
             fprintf(stderr, "gpu: timestamps unsupported on this queue; GPU profile disabled\n");
         }
+        /* pass_queries/pass_labels are shared by every submission, so the
+           profiler needs the original single-submission-in-flight ordering. */
+        if (c.pass_queries)
+            c.defer_submission = false;
         c.open_submission();
         c.swap_submission();
         c.open_submission();

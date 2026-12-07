@@ -129,6 +129,9 @@ struct Context {
     VkQueryPool queries = VK_NULL_HANDLE;
     unsigned timestamp_bits = 0;
     bool pending = false, timing_written = false, low_latency = false;
+    /* Keep one submission in flight: flush() submits without waiting and the
+       next begin()/present() reuses the spare after its older fence signals. */
+    bool defer_submission = false;
     FrameResources spare;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer command = VK_NULL_HANDLE;
