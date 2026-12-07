@@ -259,6 +259,11 @@ ultimate racing sim"* — is registered there: the logger, the race engineer, an
      are a reference change, not an invention. A rotary into a kei is a **later stage**, not the first dish.
   3. **Sound is part of the feature, not polish.** A swapped engine with the old engine's voice will read as
      broken, and the captain will feel it before he can name it (`TASTE-TEST` check #7).
+- **SLICE 1 MEASURED 2026-12-07:** the live chain is setup `+0x38` key -> `record.c` decode -> `params+0x134` engine block -> `clutch.c`/`gearbox.c`; redline `engine+0xcc`, torque `engine+0x9c`. Lab `--engine-swap`, `--engine-scale`, `--engine-redline`; player only, no UI/save/credits.
+  - baseline R34: 124.6 km/h, redline 8400, tq 36766@207, sound 105; repeat identical.
+  - donor 1 `_1100`: key `...0619`, redline 4500, tq 0.0, sound 140; swapped matches donor, top 81.8.
+  - torque/redline ×2: top **104.9**, below baseline; the scale requirement failed. The lab rolling start prevents a 0-100/400 m standing measurement; the normal player standing run stopped at 82.5 km/h.
+  - Slice 2 queue: AI estimates, BoP, HUD tach, gearbox auto-shift, engine sound bank, results/save.
   4. **Reversible and save-safe by construction.** Record the swap so it can be undone; never rewrite the
      game's own save fields (`G6.0a`/`G6.3` carry the same rule).
 - **Fence (`G7.0`):** engine sounds come from the user's own disc, or from audio we synthesise ourselves. We

@@ -4738,6 +4738,8 @@ int main(int argc, char **argv)
     int split_preview = 0;
     const char *split_car_option = NULL;
     const char *race_course_option = NULL, *race_car_option = NULL;
+    static int engine_swap_arg = -1, engine_redline_arg = 0;
+    static float engine_scale_arg = 1.f;
 #ifdef MOON_SWITCH_RACE_DIAGNOSTICS
     const char *race_grid[5] = {0};
 #endif
@@ -4854,6 +4856,42 @@ int main(int argc, char **argv)
             race_preview = race_drive = 1;
             continue;
         } /* the race itself, not the grid preview */
+        if (!strcmp(argv[i], "--engine-swap")) {
+            char *end;
+            long n;
+            if (++i >= argc)
+                return 2;
+            n = strtol(argv[i], &end, 10);
+            if (*argv[i] == 0 || *end || n < 1 || n >= 6)
+                return 2;
+            engine_swap_arg = (int)n;
+            gt4_race_run_engine_request(engine_swap_arg, engine_scale_arg, engine_redline_arg);
+            continue;
+        }
+        if (!strcmp(argv[i], "--engine-scale")) {
+            char *end;
+            double v;
+            if (++i >= argc)
+                return 2;
+            v = strtod(argv[i], &end);
+            if (*argv[i] == 0 || *end || v < 0.1 || v > 4.0)
+                return 2;
+            engine_scale_arg = (float)v;
+            gt4_race_run_engine_request(engine_swap_arg, engine_scale_arg, engine_redline_arg);
+            continue;
+        }
+        if (!strcmp(argv[i], "--engine-redline")) {
+            char *end;
+            long n;
+            if (++i >= argc)
+                return 2;
+            n = strtol(argv[i], &end, 10);
+            if (*argv[i] == 0 || *end || n < 1000 || n > 20000)
+                return 2;
+            engine_redline_arg = (int)n;
+            gt4_race_run_engine_request(engine_swap_arg, engine_scale_arg, engine_redline_arg);
+            continue;
+        }
         if (!strcmp(argv[i], "--ai-lab")) {
             race_preview = race_drive = 1;
             race_game_set_ai_lab(1);

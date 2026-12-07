@@ -3566,8 +3566,69 @@ static void phantom_traffic_dump(gt4_race_run *r)
     }
 }
 
+/* Lab engine swap: one player-only transplant, applied after the race is
+   built and before the physics step. No save/UI/credits. */
+static int engine_req_donor = -1;
+static float engine_req_scale = 1.f;
+static int engine_req_redline = 0;
+static int engine_applied;
+void gt4_race_run_engine_request(int donor, float scale, int redline)
+{
+    engine_req_donor = donor;
+    engine_req_scale = scale > 0.f ? scale : 1.f;
+    engine_req_redline = redline;
+    engine_applied = 0;
+}
+void gt4_race_run_engine_apply(gt4_race_run *r)
+{
+    uint32_t pc, dc, pe, de, psetup, dsetup;
+    int donor;
+    if (!r || engine_applied || (engine_req_donor < 0 && engine_req_scale == 1.f &&
+                                 engine_req_redline == 0))
+        return;
+    engine_applied = 1;
+    pc = gt4_race_run_car(r, 0);
+    if (!pc)
+        return;
+    donor = engine_req_donor;
+    if (donor > 0 && donor < gt4_race_run_cars(r)) {
+        dc = gt4_race_run_car(r, donor);
+        if (dc) {
+            pe = GT4_U32(pc + CAR_PARAMS) + PARAMS_ENGINE;
+            de = GT4_U32(dc + CAR_PARAMS) + PARAMS_ENGINE;
+            memcpy(gt4_ptr(pe), gt4_ptr(de), 0x100); /* torque/redline/turbo block */
+            psetup = entry_at[0] + 0x20;
+            dsetup = entry_at[donor] + 0x20;
+            memcpy(gt4_ptr(psetup + 0x38), gt4_ptr(dsetup + 0x38), 8); /* engine key */
+            memcpy(gt4_ptr(psetup + 0xb0), gt4_ptr(dsetup + 0xb0), 8); /* turbine key */
+            fprintf(stderr, "engine: swap player0 <- donor%d key=%016llx\n", donor,
+                    (unsigned long long)((uint64_t)GT4_U32(psetup + 0x38) |
+                                         (uint64_t)GT4_U32(psetup + 0x3c) << 32));
+        }
+    }
+    {
+        pe = GT4_U32(pc + CAR_PARAMS) + PARAMS_ENGINE;
+        if (engine_req_scale != 1.f) {
+            for (int k = 0; k < 24; k++) {
+                uint32_t at = pe + 0x9c + (uint32_t)k * 2;
+                float v = (float)GT4_U16(at) * engine_req_scale;
+                GT4_U16(at) = (uint16_t)(v < 0.f ? 0.f : v > 65535.f ? 65535.f : v);
+            }
+            {
+                float rl = (float)GT4_U16(pe + 0xcc) * engine_req_scale;
+                GT4_U16(pe + 0xcc) = (uint16_t)(rl < 1000.f ? 1000.f : rl > 20000.f ? 20000.f : rl);
+            }
+        }
+        if (engine_req_redline > 0) {
+            int rl = engine_req_redline < 1000 ? 1000 : engine_req_redline > 20000 ? 20000
+                                                                                   : engine_req_redline;
+            GT4_U16(pe + 0xcc) = (uint16_t)rl;
+        }
+    }
+}
 int gt4_race_run_frame(gt4_race_run *r)
 {
+    static int engine_traced;
 #ifndef MOON_LEGACY_RECORDING
     if (r && r->legacy_recording)
         return legacy_gt4_race_run_frame(r);
@@ -3579,6 +3640,54 @@ int gt4_race_run_frame(gt4_race_run *r)
         const char *freeze = getenv("MOON_RACE_FREEZE_AT");
         if (freeze && *freeze && r->frames >= (unsigned)strtoul(freeze, NULL, 10))
             return 1;
+    }
+    if (r->frames == 0 && getenv("MOON_ENGINE_TRACE") && !engine_traced) {
+        engine_traced = 1;
+        for (int i = 0; i < 6 && i < r->cars; i++) {
+            uint32_t c = gt4_race_run_car(r, i), e, setup;
+            uint64_t key;
+            int sound = 0, peak_k = 0;
+            float peak = 0.f;
+            if (!c)
+                continue;
+            e = GT4_U32(c + CAR_PARAMS) + PARAMS_ENGINE;
+            setup = entry_at[i] + 0x20;
+            key = (uint64_t)GT4_U32(setup + 0x38) | (uint64_t)GT4_U32(setup + 0x3c) << 32;
+            if (gt4_phys_specdb && gt4_phys_specdb->row) {
+                uint8_t row[0x100];
+                if (gt4_phys_specdb->row(gt4_phys_specdb->ctx, (uint32_t)(key >> 32),
+                                         (uint32_t)key, 0, row, sizeof row) > 0x18)
+                    sound = row[0x18];
+            }
+            for (int k = 0; k < 24; k++) {
+                float t = (float)GT4_U16(e + 0x9c + (uint32_t)k * 2);
+                if (t > peak) {
+                    peak = t;
+                    peak_k = k;
+                }
+            }
+            fprintf(stderr,
+                    "engine: car=%d key=%016llx redline=%.0f tq_peak=%.1f@%.0f tq_points=%d "
+                    "sound=%u\n",
+                    i, (unsigned long long)key, (double)GT4_U16(e + 0xcc), (double)peak,
+                    (double)GT4_U8(e + 0x8c + (uint32_t)peak_k), 24, (unsigned)sound);
+            if (i == 0)
+                fprintf(stderr, "engine: car=0 key_addr=%p bytes=%02x%02x%02x%02x%02x%02x%02x%02x "
+                                "torque_addr=%p\n",
+                        (void *)(uintptr_t)(setup + 0x38), GT4_U8(setup + 0x38),
+                        GT4_U8(setup + 0x39), GT4_U8(setup + 0x3a), GT4_U8(setup + 0x3b),
+                        GT4_U8(setup + 0x3c), GT4_U8(setup + 0x3d), GT4_U8(setup + 0x3e),
+                        GT4_U8(setup + 0x3f), (void *)(uintptr_t)(e + 0x9c));
+        }
+    }
+    if (getenv("MOON_ENGINE_ACCEL_TRACE") && r->frames % 6u == 0u) {
+        uint32_t c0 = gt4_race_run_car(r, 0);
+        if (c0)
+            fprintf(stderr,
+                    "eng run: f=%u t=%.2f kmh=%.1f dist=%.2f rpm=%u lim=%u\n", r->frames,
+                    (double)r->frames / 60.0, (double)GT4_F32(c0 + CAR_ABS_SPEED) * 3.6,
+                    (double)GT4_F32(c0 + CAR_FIELD_COURSE_DISTANCE),
+                    (unsigned)GT4_U16(c0 + CAR_ENGINE_RPM), (unsigned)GT4_U8(c0 + CAR_LIMITER));
     }
     fegetenv(&env);
     gt4_phys_fpu_enter();

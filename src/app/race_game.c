@@ -2093,6 +2093,7 @@ static int race_game_start_impl(race_game *g, const char *course, const char *ca
     g->run = gt4_race_run_open(g->disc, &d, msg, len);
     if (!g->run)
         return 0;
+    gt4_race_run_engine_apply(g->run);
     gt4_race_run_set_ai_difficulty(g->run, g->ai_difficulty);
     if (g->ai_lab && ai_all_request >= 0) {
         static const char *const ai_mode_name[5] = {"vanilla", "easy", "medium", "hard",

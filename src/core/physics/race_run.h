@@ -144,6 +144,8 @@ typedef struct gt4_race_run gt4_race_run;
 /* Per-frame craft step: awareness -> decision -> intent/defend/abort. */
 void gt4_race_run_ai_craft(gt4_race_run *r);
 void gt4_phantom_sight(uint32_t conductor);
+void gt4_race_run_engine_request(int donor, float scale, int redline);
+void gt4_race_run_engine_apply(gt4_race_run *r);
 int gt4_race_run_ai_mode(const gt4_race_run *r, int id);
 int gt4_race_run_ai_all_active(const gt4_race_run *r);
 int gt4_race_run_ai_all_difficulty(const gt4_race_run *r);
