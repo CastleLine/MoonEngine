@@ -264,6 +264,7 @@ ultimate racing sim"* — is registered there: the logger, the race engineer, an
   - donor 1 `_1100`: key `...0619`, redline 4500, tq 0.0, sound 140; swapped matches donor, top 81.8.
   - torque/redline ×2: top **104.9**, below baseline; the scale requirement failed. The lab rolling start prevents a 0-100/400 m standing measurement; the normal player standing run stopped at 82.5 km/h.
   - Slice 2 queue: AI estimates, BoP, HUD tach, gearbox auto-shift, engine sound bank, results/save.
+  - **SLICE 2 WALL 2026-12-07:** persistence stopped at the scale gate. ×2 torque requests 73532 but the 0..65535 clamp delivers 65535 (10.9% cut); redline 8400→16800, yet 120 s top is 104.7 vs 124.6 baseline (max rpm 7169 vs 7945). Torque/rev are not the limiter; no build file/save/UI was added.
   4. **Reversible and save-safe by construction.** Record the swap so it can be undone; never rewrite the
      game's own save fields (`G6.0a`/`G6.3` carry the same rule).
 - **Fence (`G7.0`):** engine sounds come from the user's own disc, or from audio we synthesise ourselves. We
