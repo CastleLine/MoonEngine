@@ -157,6 +157,36 @@ total is what matters).
 MOON_BENCH_NO_SYNC=1`, vsync on: if median frame does not fall from 45.6 ms, this is a rejected
 hypothesis; if the wait merely moves from acquire to present without moving the median, reject it.
 
+## Campaign result (2026-12-07, Shiro / Intel UHD 620, Vulkan, 1600x900, Performance preset)
+
+| step | median | p90 | max | note |
+|---|---|---|---|---|
+| baseline (FIFO) | 45.6 ms | 46.7 | 59 | 22 fps, unusable |
+| fence deferral | 40.1 ms | 46.4 | 56 | no win, kept on branch only |
+| submit rotation to spare | 11.5 ms\* | 13.4 | 86 | \*that run had vsync off |
+| vsync removed (IMMEDIATE default) | 11.7-12.2 ms | 17-19 | 45-53 | three runs |
+| offscreen targets reused | 10.8-12.9 ms | 12.6-17.9 | **19-31** | **spikes cut, median same** |
+
+Final: **~83-90 fps** on the worst machine we own, with the hitch tail roughly halved.
+
+What actually mattered, in order:
+1. **vsync/FIFO** — `vkAcquireNextImageKHR` blocked 32.9 ms per frame on this driver; extra
+   swapchain images (3/4/5) and splitting the render submission did not help. Present mode is now
+   IMMEDIATE and the setting is gone from the product.
+2. **Submit rotation** (`076c2e9`) — the present submission moves to the spare so the next frame
+   records while it scans out.
+3. **Four per-frame offscreen image allocations** (`456f617`) — env/sheen targets are now reused
+   per size; this is what cut the 45-53 ms spikes to 19-31 ms.
+
+Dead ends, recorded so nobody repeats them:
+- Cars, sky, far scenery and the whole track removed one at a time: **all identical** (~45.6 ms).
+  The scene was never the cost.
+- Descriptor bind cache: correct but **0 hits** — every draw reserves a fresh uniform slice, so no
+  two binds are identical. Cutting that churn needs push constants or uniform dedup.
+- Extra swapchain images; split present submission; fence deferral.
+
+Open, not done: memory sits at ~1.36 GB working set (PCSX2: 300-600 MB) — captain says fine for now.
+
 ## Rule for every entry
 
 Number first, opinion second. A failed gate is a result, not a failure. Anything not
