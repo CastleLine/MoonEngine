@@ -1297,31 +1297,58 @@ void r3d_clear_depth(void)
 
 /* An offscreen square of size x size with its own depth (environment
    maps): drawing goes there until r3d_end_target, which reads it back. */
+typedef struct {
+    GLuint fbo, color, depth;
+    int size;
+} r3d_target_set;
+static r3d_target_set target_sets[8];
+static int target_set_count;
 static GLuint target_fbo, target_color, target_depth;
 static int target_size, target_saved_fb, target_saved_vp[4];
 static float target_saved_projection;
+/* The environment capture and the road sheen alternate two sizes every
+   frame. Cache one target set per size so neither reallocates its colour
+   texture or depth buffer when the other takes over. */
+static r3d_target_set *target_for_size(int size)
+{
+    r3d_target_set *set = NULL;
+    for (int i = 0; i < target_set_count; i++)
+        if (target_sets[i].size == size) {
+            set = &target_sets[i];
+            break;
+        }
+    if (set)
+        return set;
+    set = target_set_count < (int)(sizeof target_sets / sizeof target_sets[0])
+              ? &target_sets[target_set_count++]
+              : &target_sets[0]; /* out of slots: reallocate the first */
+    if (!set->fbo) {
+        glGenFramebuffers(1, &set->fbo);
+        glGenTextures(1, &set->color);
+        glGenRenderbuffers(1, &set->depth);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, set->color);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindRenderbuffer(GL_RENDERBUFFER, set->depth);
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        gl_reversed_z ? 0x8CAC /* GL_DEPTH_COMPONENT32F */ : GL_DEPTH_COMPONENT24, size, size);
+    set->size = size;
+    return set;
+}
 int r3d_begin_target(int size)
 {
     video_flush2d();
     if (!r3d_available() || size <= 0 || size > 2048)
         return 0;
-    if (size != target_size) {
-        if (!target_fbo) {
-            glGenFramebuffers(1, &target_fbo);
-            glGenTextures(1, &target_color);
-            glGenRenderbuffers(1, &target_depth);
-        }
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, target_color);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glBindRenderbuffer(GL_RENDERBUFFER, target_depth);
-        glRenderbufferStorage(
-            GL_RENDERBUFFER,
-            gl_reversed_z ? 0x8CAC /* GL_DEPTH_COMPONENT32F */ : GL_DEPTH_COMPONENT24, size, size);
-        target_size = size;
-    }
+    r3d_target_set *set = target_for_size(size);
+    target_fbo = set->fbo;
+    target_color = set->color;
+    target_depth = set->depth;
+    target_size = size;
 #if defined(__SWITCH__) || defined(MOON_SWITCH_RENDER_TEST)
     target_saved_fb = (int)video_draw_framebuffer();
 #else

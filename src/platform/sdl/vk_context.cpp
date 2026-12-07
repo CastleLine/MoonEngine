@@ -4,8 +4,12 @@
 #include "vk_surface.h"
 #include <SDL_vulkan.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <limits>
+#if defined(__linux__)
+#include <execinfo.h>
+#endif
 
 namespace moon {
 static std::unique_ptr<Context> active;
@@ -170,8 +174,29 @@ std::shared_ptr<Image> Context::image(int w, int h, VkFormat format, int levels)
                  (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                         : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     check(vkCreateImage(device, &info, nullptr, &im->handle), "vkCreateImage");
-    if (texstats && (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT))
+    if (texstats && (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
         texstat_new_textures++;
+#if defined(__linux__)
+        /* Level 2: count each distinct allocation site, with a backtrace. */
+        if (texstats_level >= 2) {
+            void *frames[10];
+            int count = backtrace(frames, 10);
+            std::string line;
+            char part[64];
+            snprintf(part, sizeof part, "%dx%d fmt=%d frames=", w, h, (int)format);
+            line = part;
+            for (int i = 0; i < count; i++) {
+                snprintf(part, sizeof part, "%s%p", i ? "," : "", frames[i]);
+                line += part;
+            }
+            auto &entry = texstat_sites[line];
+            if (entry.first++ == 0) {
+                entry.second = line;
+                fprintf(stderr, "vk texstat site: %s\n", line.c_str());
+            }
+        }
+#endif
+    }
     VkMemoryRequirements requirements;
     vkGetImageMemoryRequirements(device, im->handle, &requirements);
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
@@ -993,6 +1018,14 @@ void Context::present()
                 (unsigned long long)texstat_new_textures);
         texstat_uploads = texstat_bytes = texstat_new_textures = 0;
         statistics.vk_bind_descriptors = 0;
+        if (texstats_level >= 2) {
+            for (auto &site : texstat_sites) {
+                if (site.second.first >= 30)
+                    fprintf(stderr, "vk texstat hot: %llu x %s\n",
+                            (unsigned long long)site.second.first, site.second.second.c_str());
+                site.second.first = 0;
+            }
+        }
     }
 }
 void Context::close()
@@ -1096,6 +1129,7 @@ extern "C" int moon_vk_render_open(SDL_Window *window)
         c.low_latency = true;
     c.stream_geometry = getenv("MOON_VK_STREAM_GEOMETRY") != nullptr;
     c.texstats = getenv("MOON_VK_TEXSTATS") != nullptr;
+    c.texstats_level = c.texstats ? atoi(getenv("MOON_VK_TEXSTATS")) : 0;
     try {
         check(volkInitialize(), "Vulkan loader");
         unsigned count = 0;

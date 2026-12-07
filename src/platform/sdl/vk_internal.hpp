@@ -173,9 +173,12 @@ struct Context {
     std::vector<unsigned> pass_draws;
     std::map<std::string, std::pair<double, uint64_t>> pass_totals;
     uint64_t pass_frames = 0;
-    /* MOON_VK_TEXSTATS: texture upload traffic, one line every 60 frames. */
+    /* MOON_VK_TEXSTATS: texture upload traffic, one line every 60 frames.
+       Level 2 (MOON_VK_TEXSTATS=2) also names each new sampled-image call site. */
     bool texstats = false;
+    int texstats_level = 0;
     uint64_t texstat_uploads = 0, texstat_bytes = 0, texstat_new_textures = 0;
+    std::map<std::string, std::pair<uint64_t, std::string>> texstat_sites;
     unsigned texstat_frame = 0;
     void pass_mark(const std::string &label);
     DrawCommands emitted;
