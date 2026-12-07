@@ -796,6 +796,7 @@ void plat_set_clip(float x, float y, float w, float h)
 void plat_video_begin_frame(void)
 {
     scene_frame_has_content = 0;
+    moon_vk_gpu_mark("frame_begin");
     /* Native UI advances at 60 Hz. A high-refresh display or disabled swap
        interval must not make an idle menu submit unbounded GPU work.
        Sleep before rendering, yield near the deadline, and avoid catch-up bursts. */
@@ -860,6 +861,7 @@ void plat_video_end_frame(void)
     glBlitFramebuffer(0, 0, fb_w, fb_h, 0, 0, preview_w, preview_h, GL_COLOR_BUFFER_BIT,
                       GL_NEAREST);
     moon_vk_gpu_mark("blit_end");
+    moon_vk_gpu_mark("frame_end");
     if (present_start)
         video_profile_bucket(VIDEO_BUCKET_PRESENT, plat_time_ns() - present_start);
     if (bench_finish || profile_frames) {

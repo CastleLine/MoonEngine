@@ -262,16 +262,37 @@ void Context::reset_submission()
                                   values.size() * 8, values.data(), 8,
                                   VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             uint64_t mask = timestamp_bits == 64 ? UINT64_MAX : ((1ull << timestamp_bits) - 1);
+            static unsigned pass_time_frame;
+            bool print_pass_times = getenv("MOON_VK_PASS_TIMES") &&
+                                    ++pass_time_frame % 60 == 0;
+            size_t idx_begin = SIZE_MAX, idx_end = SIZE_MAX;
             for (size_t i = 0; i + 1 < values.size(); i++) {
+                double pass_ms = ((values[i + 1] - values[i]) & mask) *
+                                 (double)properties.limits.timestampPeriod / 1e6;
                 auto &t = pass_totals[pass_labels[i]];
                 t.first += ((values[i + 1] - values[i]) & mask) *
                            (double)properties.limits.timestampPeriod;
                 t.second += pass_draws[i];
+                if (print_pass_times)
+                    fprintf(stderr, "pass: %8.3f ms %5u draws  %s\n",
+                            pass_ms, pass_draws[i], pass_labels[i].c_str());
+                if (pass_labels[i] == "frame_begin")
+                    idx_begin = i;
+                if (pass_labels[i] == "frame_end")
+                    idx_end = i;
                 if (pass_frames == 100 && getenv("MOON_VK_PROFILE_ORDER"))
                     fprintf(stderr, "pass order: %8.3f ms %5u draws  %s\n",
                             ((values[i + 1] - values[i]) & mask) *
                                 (double)properties.limits.timestampPeriod / 1e6,
                             pass_draws[i], pass_labels[i].c_str());
+            }
+            if (idx_begin != SIZE_MAX && idx_end != SIZE_MAX && idx_end > idx_begin) {
+                static unsigned span_frame;
+                if (++span_frame % 60 == 0)
+                    fprintf(stderr, "frame span: %8.3f ms begin->end over %u marks\n",
+                            ((values[idx_end] - values[idx_begin]) & mask) *
+                                (double)properties.limits.timestampPeriod / 1e6,
+                            (unsigned)(idx_end - idx_begin + 1));
             }
             pass_frames++;
             if (getenv("MOON_GPU_PROFILE") && pass_frames % 30 == 0) {
@@ -987,8 +1008,10 @@ extern "C" moon_vk_render_stats moon_vk_render_statistics(void)
 }
 extern "C" void moon_vk_scene_begin(int first)
 {
-    if (moon::active)
+    if (moon::active) {
         moon::active->scene_first_pass = first != 0;
+        moon::active->pass_mark("scene");
+    }
 }
 extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
 {
@@ -1092,7 +1115,8 @@ extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
         check(vkCreateDescriptorSetLayout(c.device, &layout, nullptr, &c.descriptors),
               "vkCreateDescriptorSetLayout");
         c.open_pipeline_cache();
-        if ((getenv("MOON_VK_PROFILE_PASSES") || getenv("MOON_GPU_PROFILE")) && c.timestamp_bits) {
+        if ((getenv("MOON_VK_PROFILE_PASSES") || getenv("MOON_GPU_PROFILE") ||
+             getenv("MOON_VK_PASS_TIMES")) && c.timestamp_bits) {
             VkQueryPoolCreateInfo query{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             query.queryType = VK_QUERY_TYPE_TIMESTAMP;
             query.queryCount = 4096;
