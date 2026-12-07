@@ -864,7 +864,7 @@ void plat_video_end_frame(void)
     moon_vk_gpu_mark("frame_end");
     if (present_start)
         video_profile_bucket(VIDEO_BUCKET_PRESENT, plat_time_ns() - present_start);
-    if (bench_finish || profile_frames) {
+    if ((bench_finish || profile_frames) && !getenv("MOON_BENCH_NO_SYNC")) {
         uint64_t wait_start = plat_time_ns();
         glFinish();
         uint64_t waited = plat_time_ns() - wait_start;

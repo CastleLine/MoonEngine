@@ -3342,7 +3342,8 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
     const uint8_t tint[4] = {255, 255, 255, 255};
     if (!v->sky)
         v->sky = sky();
-    plat_draw_quad(v->sky, x, y, w, h, 0, 0, 1, 1, tint);
+    if (!rv_env("MOON_SKIP_SKYQUAD"))
+        plat_draw_quad(v->sky, x, y, w, h, 0, 0, 1, 1, tint);
     float pos[3], rot[9], cam[3], target[3];
     place(v, pos, rot, cam, target);
 #if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
@@ -3461,21 +3462,24 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
         s.daylight=0;
 #endif
         s.fog = 0; /* func_00396B80: the sky with the fog at distance 0 and floor 1, none */
-        r3d_draw(v->sky_mesh, &s);
+        if (!rv_env("MOON_SKIP_SKYDOME"))
+            r3d_draw(v->sky_mesh, &s);
         /* The dome (some 40 m across) is behind everything: the distant
            set (+0x58, kilometres away, the hills on the horizon of
            the PCSX2 captures) draws over it. The original's way of
            doing it is not read yet; the picture is the captures'. */
         r3d_clear_depth();
     }
-    r3d_draw(v->far, &world);
+    if (!rv_env("MOON_SKIP_FAR"))
+        r3d_draw(v->far, &world);
     r3d_view selected = world;
     unsigned pass = v->screen_reflect ? 1 : split_mode ? 2 : 0;
     selected.model_list = gt4_course_vision_select(v->now->vision + pass, world.cam, NULL);
 #if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
     if (!pregrid) r3d_shadow_map_bind(v->mapped_shadow_ready ? v->mapped_shadow : NULL);
 #endif
-    r3d_draw(v->world, &selected);
+    if (!rv_env("MOON_SKIP_WORLD"))
+        r3d_draw(v->world, &selected);
 #ifndef MOON_DEKO3D
     road_sheen(v, &world);
 #endif /* P: native Switch forward shading replaces the road reflection passes. */
@@ -3527,7 +3531,12 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
     if (!pregrid && v->strike_on)
         strike_draw(v, &world, pos, rot);
     uint64_t car_start = plat_time_ns();
-    if (!pregrid && v->now->car && (split_entry || !v->hide_car)) {
+    /* Lab diagnostic: --drive with MOON_SKIP_CARS=1 draws the world with no cars,
+       so a bench can attribute cost to the car meshes. Never set in normal play. */
+    static int skip_cars = -1;
+    if (skip_cars < 0)
+        skip_cars = getenv("MOON_SKIP_CARS") != NULL;
+    if (!skip_cars && !pregrid && v->now->car && (split_entry || !v->hide_car)) {
         draw_car(v, v->now, &v->mine, v->now->car, v->now->surface, &car, &v->shadow[0],
                  v->pose_on && v->wheels_on, v->wheel_pose,
                  v->wheel_snapshot_on ? v->wheel_snapshot : NULL, v->wheel_interval,
@@ -3535,7 +3544,7 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
                  split_entry == 0 ? 16 : 1, v->now->pilot[0].steering, v->pit_crew[0],
                  &v->now->pilot[0]);
     }
-    for (int i = 0; !pregrid && i < OPPONENTS; i++) {
+    for (int i = 0; !skip_cars && !pregrid && i < OPPONENTS; i++) {
         const car_pose *p = &v->other_pose[i];
         if (!v->now->other[i] || !p->on || (split_entry == i + 1 && v->hide_car))
             continue;

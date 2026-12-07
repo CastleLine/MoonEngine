@@ -94,6 +94,40 @@ fall under 16.7 ms, i.e. roughly half. Measure before touching shaders:
 2. Overdraw estimate for the scene pass (how many full-screen-equivalents we fill).
 Only then pick: cheaper fragment work, overdraw cuts, or a real resolution-scaling default.
 
+## Bisect + present path (Shiro, 400 frames each, MOON_BENCH_NO_SYNC=1 where noted)
+
+Scene bisect — each run removes exactly one draw, everything else identical:
+
+| variant | median | draws |
+|---|---|---|
+| baseline | 45.77 ms | 523 |
+| no sky quad | 45.58 ms | 523 |
+| no sky dome | 45.82 ms | 522 |
+| no far scenery | 45.60 ms | 503 |
+| **no world/track** | **45.59 ms** | **177** |
+| no cars (earlier) | 45.63 ms | 424 |
+
+**Every variant is identical.** Removing 346 of 523 draws changes nothing. The frame cost is
+NOT in the scene — it is a fixed ~45.6 ms floor outside the draws.
+
+Present path, with the benchmark's forced GPU sync disabled:
+
+| run | median | present mode |
+|---|---|---|
+| vsync on | 43.6 ms (23 fps) | FIFO |
+| vsync off | **24.6 ms (40.7 fps)** | IMMEDIATE |
+
+So: the machine's real capability at 1600x900 is **24.6 ms**, and FIFO present adds **~19 ms**
+per frame — a 24.6 ms frame should quantise to two refreshes (~33 ms), so we are burning an
+extra vblank in the present path.
+
+## Next
+
+1. Present path: why an extra vblank (`vk_context.cpp:862-935` — acquire waits
+   `UINT64_MAX`, then a full-frame blit into the swapchain image, then present). Check the
+   reported `swapchain images=` count before changing anything.
+2. After that lands, the remaining gap is 24.6 ms → 16.7 ms of real GPU work.
+
 ## Rule for every entry
 
 Number first, opinion second. A failed gate is a result, not a failure. Anything not
