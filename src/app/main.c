@@ -13,7 +13,9 @@
 #endif
 #include <sys/stat.h>
 #include <signal.h>
+#if defined(__linux__) || defined(__APPLE__)
 #include <execinfo.h>
+#endif
 #include <time.h>
 #include "platform/switch_profile.h"
 #include "platform/platform.h"
@@ -68,6 +70,10 @@ static void lab_crash(int sig)
         root = getenv("HOME");
     if (!root)
         root = "/tmp";
+#ifdef _WIN32
+    if (!getenv("HOME"))
+        root = getenv("TEMP") ? getenv("TEMP") : ".";
+#endif
     snprintf(path, sizeof path, "%s/moon-crash-%d-%ld.txt", root, (int)getpid(),
              (long)time(NULL));
     FILE *f = fopen(path, "w");
@@ -76,11 +82,17 @@ static void lab_crash(int sig)
     fprintf(f, "signal=%d frame=unknown mode=unknown\n", sig);
     gt4_lab_ring_dump(f);
     fflush(f);
-    void *bt[32];
-    int n = backtrace(bt, 32);
-    fprintf(f, "backtrace:\n");
-    fflush(f);
-    backtrace_symbols_fd(bt, n, fileno(f));
+#if defined(__linux__) || defined(__APPLE__)
+    {
+        void *bt[32];
+        int n = backtrace(bt, 32);
+        fprintf(f, "backtrace:\n");
+        fflush(f);
+        backtrace_symbols_fd(bt, n, fileno(f));
+    }
+#else
+    fprintf(f, "backtrace: unavailable on this platform (build has no execinfo)\n");
+#endif
     fclose(f);
     _exit(128 + sig);
 }
