@@ -277,7 +277,6 @@ static int benchmark_race(race_game *g, const char *prefix)
 {
     sample_start();
     video_set_menu_pacing(0);
-    video_set_vsync(0);
     fixture_key[SDL_SCANCODE_UP] = 1;
     if (getenv("PROBE_SCENE_MODE")) {
         int mode = atoi(getenv("PROBE_SCENE_MODE"));
@@ -460,7 +459,7 @@ int main(int argc, char **argv)
 {
     if (argc < 3)
         return 2;
-    plat_video_desc desc = {1280, 896, 0, 0, 0};
+    plat_video_desc desc = {1280, 896, 0, 0};
     if (getenv("PROBE_WIDTH"))
         desc.width = atoi(getenv("PROBE_WIDTH"));
     if (getenv("PROBE_HEIGHT"))

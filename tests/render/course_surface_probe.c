@@ -12,7 +12,7 @@ static int shot(race_view *v,const char *path) {
 }
 int main(int argc,char **argv) {
     CHECK(argc==4 || argc==10);
-    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0,0}));SDL_HideWindow(plat_sdl_window());
+    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0}));SDL_HideWindow(plat_sdl_window());
     video_scene_quality(1,2);
     race_view *v=race_view_open(argv[1]);CHECK(v);
     CHECK(race_view_request_film(v,argv[2],"focus_rs_02",0));

@@ -34,7 +34,7 @@ int main(int argc, char **argv)
     env("MOON_CAPTURE_SIZE", "1920x1080");
     env("MOON_CAPTURE_FIXED_STEP", "1");
     env("MOON_WINDOW_POSITION", "-1600,30");
-    plat_video_desc desc = {640, 360, 0, 0, 0};
+    plat_video_desc desc = {640, 360, 0, 0};
     CHECK(!plat_video_init(&desc));
     SDL_HideWindow(SDL_GL_GetCurrentWindow());
     video_set_aspect(1);

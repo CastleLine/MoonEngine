@@ -60,7 +60,7 @@ static void object_hide(int on)
 int main(int argc, char **argv)
 {
     CHECK(argc==3 || argc==5);
-    CHECK(!plat_video_init(&(plat_video_desc){960,672,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){960,672,0,0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     plat_video_set_view(640, 448);
     race_game *g = race_game_open(argv[1]);

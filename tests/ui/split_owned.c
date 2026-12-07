@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     CHECK(argc>=2);
     int negative = argc > 2 && !strcmp(argv[2], "--negative");
     frozen_odometer = argc > 2 && !strcmp(argv[2], "--negative-odometer");
-    plat_video_desc video = {640, 448, 0, 0, 0};
+    plat_video_desc video = {640, 448, 0, 0};
     CHECK(!plat_video_init(&video));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     gt4_career_vehicle *factory = gt4_career_vehicle_open(argv[1]);

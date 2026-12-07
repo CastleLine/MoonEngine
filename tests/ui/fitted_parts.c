@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     int replay_negative = argc > 3 && !strcmp(argv[3], "--replay-negative");
     int negative = argc > 3 && !strcmp(argv[3], "--negative"),
         photo_negative = argc > 3 && !strcmp(argv[3], "--photo-negative");
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     gt4_save_init(argv[2]);
     const char *err;

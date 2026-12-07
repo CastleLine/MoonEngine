@@ -23,7 +23,7 @@ static int energy(race_audio *a, int car)
 int main(int argc,char **argv)
 {
     CHECK(argc>=2);
-    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0}));
     SDL_HideWindow(plat_sdl_window());
     race_game *g=race_game_open(argv[1]);CHECK(g);
     gt4_race_desc options={0}; options.tire_2p=1;

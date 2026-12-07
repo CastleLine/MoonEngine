@@ -30,7 +30,7 @@ def run(name, project="option", root="ScreenRoot", inputs=None, extra=()):
 
 log = run("original_route", root="OptionRoot", inputs="right,right,accept")
 assert "input accept -> option/ScreenRoot" in log, log
-for row in ("AspectRatio", "WindowMode", "Resolution", "UIFilter", "TextSharpness", "VSync", "Upscaling"):
+for row in ("AspectRatio", "WindowMode", "Resolution", "UIFilter", "TextSharpness", "Upscaling"):
     assert "choice " + row + "/OptionMenu" in log, log
 log = run("resolution_popup", inputs="down,down,accept", extra=("--shot-delay", "0.3"))
 assert "choice Resolution/OptionMenu index=1" in log, log

@@ -17,7 +17,7 @@ static int capture(race_view *v,const char *path,int pregrid) {
 }
 int main(int argc,char **argv) {
     CHECK(argc>=4); /* disc, course, output prefix [--negative] */
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     r3d_daylight_options(0,12,0);r3d_modern_lighting(0);r3d_car_shadows(0);r3d_shadow_map_quality(0);
     race_view *v=race_view_open(argv[1]);CHECK(v);

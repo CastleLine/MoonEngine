@@ -80,7 +80,7 @@ int main(int argc, char **argv)
     if (!vol || !gt4_game_load_disc(argv[1]))
         return 1;
     gt4_save_init("");
-    if (plat_video_init(&(plat_video_desc){640, 448, 0, 0, 0}))
+    if (plat_video_init(&(plat_video_desc){640, 448, 0, 0}))
         return 1;
     SDL_HideWindow(SDL_GL_GetCurrentWindow());
     video_set_menu_pacing(0);

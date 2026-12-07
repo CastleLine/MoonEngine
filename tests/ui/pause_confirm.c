@@ -40,7 +40,7 @@ int main(int argc, char **argv)
         return 2;
     /* STRB can create textures while opening its authored button states. */
     SDL_setenv("MOON_WINDOW_HIDDEN","1",1);
-    plat_video_desc video={320,240,0,0,0};
+    plat_video_desc video={320,240,0,0};
     if(plat_video_init(&video)) return 2;
     const char *why;
     gt4_vol *vol = gt4_vol_open(argv[1], &why);

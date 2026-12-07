@@ -105,7 +105,7 @@ const char *const launcher_volume_keys[7]={"menu_bgm_volume_raw","menu_se_volume
 static const char *const pad_keys[4]={"pad_buttons_1p","pad_analog_1p","pad_buttons_2p","pad_analog_2p"};
 void launcher_options_defaults(launcher_options *o)
 {
-    memset(o,0,sizeof *o);o->width=1280;o->height=960;o->vsync=1;
+    memset(o,0,sizeof *o);o->width=1280;o->height=960;
     /* Existing PC video defaults; original option.ad/config-main.ad volume
        raw defaults 120 and pad_config.c DS2 defaults (004382B0/F8). */
     for(int i=0;i<7;i++)o->volume[i]=120;
@@ -129,7 +129,6 @@ int launcher_options_load(launcher_options *o,const char *video,const char *save
         if(!strcmp(key,"width") && n>=640 && n<=7680)o->width=n;
         else if(!strcmp(key,"height") && n>=480 && n<=4320)o->height=n;
         else if(!strcmp(key,"fullscreen") && n>=0 && n<=1)o->fullscreen=n;
-        else if(!strcmp(key,"vsync") && n>=0 && n<=1)o->vsync=n;
         else if(!strcmp(key,"upscaling") && n>=0 && n<=4)o->upscale=n;
         else if(!strcmp(key,"ui_filter") && n>=0 && n<=2)o->filter=n;
         else if(!strcmp(key,"text_sharpness") && n>=0 && n<=100)o->text=n;
@@ -173,7 +172,7 @@ int launcher_options_save(const launcher_options *o,const char *video,const char
 {
     if(!video || strlen(video)>=LAUNCHER_PATH || !groups || groups&~15)return 0;
     if(o->width<640 || o->width>7680 || o->height<480 || o->height>4320 ||
-       o->fullscreen<0 || o->fullscreen>1 || o->vsync<0 || o->vsync>1 ||
+       o->fullscreen<0 || o->fullscreen>1 ||
        o->upscale<0 || o->upscale>4 || o->filter<0 || o->filter>2 ||
        o->text<0 || o->text>100 || o->aspect<0 || o->aspect>1)return 0;
     for(int i=0;i<7;i++)if(o->volume[i]<0 || o->volume[i]>128)return 0;
@@ -184,8 +183,8 @@ int launcher_options_save(const launcher_options *o,const char *video,const char
     char path[LAUNCHER_PATH+16],tmp[LAUNCHER_PATH+32];int ok=1;
     if(groups&1){
         snprintf(tmp,sizeof tmp,"%s.tmp",video);FILE *f=open_file(tmp,"wb");if(!f)return 0;
-        ok=fprintf(f,"width=%d\nheight=%d\nfullscreen=%d\nvsync=%d\nupscaling=%d\nui_filter=%d\ntext_sharpness=%d\naspect_ratio=%d\n",
-            o->width,o->height,o->fullscreen,o->vsync,o->upscale,o->filter,o->text,o->aspect)>0;
+        ok=fprintf(f,"width=%d\nheight=%d\nfullscreen=%d\nupscaling=%d\nui_filter=%d\ntext_sharpness=%d\naspect_ratio=%d\n",
+            o->width,o->height,o->fullscreen,o->upscale,o->filter,o->text,o->aspect)>0;
         if(fclose(f))ok=0;if(!ok || !replace_file(tmp,video))return 0;
     }
     if(!(groups&14))return 1;

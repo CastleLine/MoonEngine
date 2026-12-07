@@ -30,7 +30,7 @@ static race_view *fixture;
 static int run(int argc, char **argv)
 {
     CHECK(argc>=3);
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     r3d_car_lamps(0);
     r3d_daylight_options(0, 12, 0);

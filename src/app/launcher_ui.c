@@ -1156,7 +1156,7 @@ int launcher_ui_run(launcher_startup *startup)
        and hands the same window back at START, so Android never sees a second
        one. The captain sizes this window: resizable, never smaller than the
        dock needs, and F11 toggles fullscreen. */
-    plat_video_desc window_desc={UI_W,UI_H,0,0,0,0};
+    plat_video_desc window_desc={UI_W,UI_H,0,0,0};
     u.window=plat_video_acquire_window(&window_desc);
     if(!u.window){fprintf(stderr,"launcher: no window: %s\n",SDL_GetError());SDL_Quit();return -1;}
     SDL_SetWindowTitle(u.window,"MOON ENGINE");

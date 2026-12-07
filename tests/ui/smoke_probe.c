@@ -134,7 +134,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--car") && a + 1 < argc)
             mine = argv[++a];
     }
-    plat_video_desc desc = {640, 448, 0, 0, 0};
+    plat_video_desc desc = {640, 448, 0, 0};
     if (plat_video_init(&desc))
         return 2;
     SDL_HideWindow(SDL_GetWindowFromID(1));

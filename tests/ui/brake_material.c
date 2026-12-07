@@ -118,7 +118,7 @@ static int focus(const char *iso)
 int main(int argc, char **argv)
 {
     (void)argv;
-    if (plat_video_init(&(plat_video_desc){64, 64, 0, 0, 0}))
+    if (plat_video_init(&(plat_video_desc){64, 64, 0, 0}))
         return 2;
     SDL_HideWindow(plat_sdl_window());
     if (!r3d_available())

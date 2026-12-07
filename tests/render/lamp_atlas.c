@@ -62,7 +62,7 @@ int main(int argc, char **argv)
     r3d_lamp_shadow *atlas = NULL;
     r3d_shadow_map *tile = NULL;
     unsigned char *actual = NULL, *expected = NULL;
-    if (plat_video_init(&(plat_video_desc){128, 128, 0, 0, 0}))
+    if (plat_video_init(&(plat_video_desc){128, 128, 0, 0}))
         goto cleanup;
     started = 1;
     SDL_HideWindow(plat_sdl_window());

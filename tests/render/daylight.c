@@ -265,7 +265,7 @@ int main(int argc, char **argv)
     CHECK(r3d_daylight_hour(120)==16);
     r3d_daylight_options(1, 12, 0);
     CHECK(r3d_daylight_hour(36000)==12);
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     video_scene_quality(1, 2);
     float a, b, original, restored;

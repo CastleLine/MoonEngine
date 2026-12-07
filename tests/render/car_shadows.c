@@ -121,7 +121,7 @@ static int contact_frame(r3d_mesh *floor, r3d_mesh *contact, r3d_mesh *blocker, 
 
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     r3d_mesh *floor = rectangle(-12, 12, -1, 20, 0, 0);
     r3d_mesh *caster = rectangle(-1, 1, 3, 5, 1, 0);

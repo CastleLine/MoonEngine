@@ -26,7 +26,7 @@ static int contrast(const uint8_t *p)
 }
 int main(int argc,char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     tex1_image image={0};image.width=image.height=image.tex_w=image.tex_h=256;
     image.minify=5;image.magnify=1;image.mip_count=6;

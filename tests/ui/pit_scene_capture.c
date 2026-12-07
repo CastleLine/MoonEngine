@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     CHECK(argc>=4 && argc<=6);
     int negative = argc == 6 && !strcmp(argv[5], "--negative");
     int memory_negative = argc == 6 && !strcmp(argv[5], "--negative-memory");
-    plat_video_desc desc = {1280, 896, 0, 0, 0};
+    plat_video_desc desc = {1280, 896, 0, 0};
     CHECK(!plat_video_init(&desc));
     SDL_HideWindow(plat_sdl_window());
     CHECK(!_putenv_s("MOON_RACE_SNAPSHOT",argv[2]));

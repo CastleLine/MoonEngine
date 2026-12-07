@@ -12,7 +12,7 @@ out=Path("build/ui-audit/menu-performance");out.mkdir(parents=True,exist_ok=True
 env=dict(os.environ,MOON_VIDEO_PROFILE="1")
 shot=out/"missions.png"
 result=subprocess.run([str(a.exe.resolve()),str(a.disc.resolve()),"gtmode","MissionRoot",
-    "--save-dir",str(a.save_dir.resolve()),"--no-config","--vsync","off",
+    "--save-dir",str(a.save_dir.resolve()),"--no-config",
     "--ui-filter","sharp","--window","1280x720","--shot-delay","3","--shot",str(shot.resolve())],
     env=env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=45)
 log=result.stdout+result.stderr

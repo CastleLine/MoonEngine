@@ -19,7 +19,7 @@ static void fill(const uint8_t c[4])
 int main(int argc, char **argv)
 {
     (void)argv;
-    plat_video_desc d = {640, 448, 0, 0, 0};
+    plat_video_desc d = {640, 448, 0, 0};
     CHECK(!plat_video_init(&d));
     const uint8_t red[4] = {255, 0, 0, 255}, blue[4] = {0, 0, 255, 255},
                   green[4] = {0, 255, 0, 255};

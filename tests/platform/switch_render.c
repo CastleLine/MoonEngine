@@ -554,7 +554,7 @@ int main(int argc, char **argv)
     int state_negative = argc > 1 && !strcmp(argv[1], "--state-negative");
     if (argc > 1 && !strcmp(argv[1], "--state-depth-negative"))
         state_negative = 2;
-    CHECK(!plat_video_init(&(plat_video_desc){1280,720,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){1280,720,0,0}));
     SDL_HideWindow(SDL_GL_GetCurrentWindow());
     video_set_aspect(1);
     plat_video_set_view(640, 448);

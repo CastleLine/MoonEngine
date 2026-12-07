@@ -96,7 +96,7 @@ static float detail(const uint8_t *pixels, int size)
 }
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     r3d_mesh *mesh = pattern();
     CHECK(mesh);

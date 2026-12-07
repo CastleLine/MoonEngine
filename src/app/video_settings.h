@@ -80,7 +80,7 @@ int video_setting_tweak_group(void);
 int video_setting_tweak_is_child(int id);
 int video_setting_get(const video_settings *s, int i);
 void video_setting_set(video_settings *s, int i, int value);
-/* Applies what can change on a running window (vsync, upscaling, filters, performance,
+/* Applies what can change on a running window (upscaling, filters, performance,
    scene options); the window mode and the API are applied by their own owners. */
 void video_settings_apply_current(video_settings *s);
 /* Transient studio comparison: graphics only, never writes preferences. */

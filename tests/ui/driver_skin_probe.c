@@ -367,7 +367,7 @@ static int preview(const char *iso, const char *path, const char *png_path)
 int main(int argc, char **argv)
 {
     CHECK(argc==1 || argc==4);
-    plat_video_desc desc = {640, 448, 0, 0, 0};
+    plat_video_desc desc = {640, 448, 0, 0};
     CHECK(!plat_video_init(&desc));
     plat_video_set_view(640, 448);
     SDL_HideWindow(SDL_GetWindowFromID(1));

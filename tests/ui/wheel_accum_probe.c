@@ -71,7 +71,7 @@ static void reference(const unsigned char *source, int width, int size, int samp
 }
 int main(int argc, char **argv)
 {
-    plat_video_desc desc = {160, 120, 0, 0, 0};
+    plat_video_desc desc = {160, 120, 0, 0};
     CHECK(!plat_video_init(&desc));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     CHECK(r3d_available());

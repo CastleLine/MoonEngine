@@ -50,7 +50,7 @@ int main(int argc,char **argv)
         car_model_tables_close(t);gt4_vol_close(vol);return 0;
     }
     wheel_names wheels={0};gt4_vol_list(vol,"/wheel/lod",collect_wheel,&wheels);gt4_vol_close(vol);
-    plat_video_desc desc={960,672,0,0,0};if(plat_video_init(&desc))return 1;
+    plat_video_desc desc={960,672,0,0};if(plat_video_init(&desc))return 1;
     plat_video_set_view(640,448);
     if(getenv("WHEEL_PROBE_AA"))video_scene_quality(atoi(getenv("WHEEL_PROBE_AA")),2);
     if(getenv("WHEEL_PROBE_FSR"))video_set_upscale(atoi(getenv("WHEEL_PROBE_FSR")));

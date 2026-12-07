@@ -63,7 +63,7 @@ int main(int argc, char **argv)
     size_t n;
     unsigned char *data = gt4_vol_read(vol, "/race/after_fire.mdl", &n);
     CHECK(data);
-    CHECK(!plat_video_init(&(plat_video_desc){320,224,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){320,224,0,0}));
     SDL_HideWindow(plat_sdl_window());
     for (int pass = 0; pass < 2; pass++)
         for (int branch = 0; branch < 6; branch++) {

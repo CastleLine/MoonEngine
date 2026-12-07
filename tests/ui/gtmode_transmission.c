@@ -49,7 +49,7 @@ int main(int argc, char **argv)
     int negative = argc > 3;
     const char *why;
     char msg[256];
-    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0}));
     SDL_HideWindow(plat_sdl_window());
     menu_options_storage(NULL);
     gt4_save_init(argv[2]);

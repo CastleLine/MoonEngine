@@ -56,7 +56,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc>=2);
     int negative = argc > 2 && !strcmp(argv[2], "--negative");
-    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,448,0,0}));
     SDL_HideWindow(plat_sdl_window());
     const char *why = NULL;
     gt4_vol *v = gt4_vol_open(argv[1], &why);

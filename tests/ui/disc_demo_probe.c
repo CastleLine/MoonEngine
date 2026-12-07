@@ -245,7 +245,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc>=2);
     int negative = argc > 2 && !strcmp(argv[2], "--negative");
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     gt4_career_race_lookup_data lookup;
     gt4_career_license_exam exam;

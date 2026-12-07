@@ -37,7 +37,7 @@ int main(int argc, char **argv)
         if(argc>2 && !strcmp(argv[2],"--viewport-negative"))box[2]=640;
         CHECK(!memcmp(box,expected[wide*2+portrait],sizeof box));
     }
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     gt4_vol *v = gt4_vol_open(argv[1], NULL);
     CHECK(v);

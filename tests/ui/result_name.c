@@ -5,7 +5,7 @@
 int main(int argc, char **argv)
 {
     CHECK(argc >= 2);
-    plat_video_desc video = {640, 480, 0, 0, 0};
+    plat_video_desc video = {640, 480, 0, 0};
     CHECK(!plat_video_init(&video));
     race_game *g = race_game_open(argv[1]);
     CHECK(g);

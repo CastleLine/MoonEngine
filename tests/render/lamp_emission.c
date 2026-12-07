@@ -74,7 +74,7 @@ static int frame(int enabled, int lens, int kind, int hdr, int brake, unsigned c
 }
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     unsigned char off[N], on[N], plain[N], restored[N], release[N];
     for (int hdr = 0; hdr <= 1; hdr++)

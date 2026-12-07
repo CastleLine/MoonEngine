@@ -197,7 +197,7 @@ static int draw(photo_travel *p, menu *m)
 int main(int argc, char **argv)
 {
     CHECK(argc>=3);
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     plat_video_set_view(640, 480);
     gt4_save_init(argv[2]);

@@ -38,7 +38,7 @@ int main(int argc, char **argv)
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     CHECK(!SDL_Init(SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS));
     SDL_setenv("MOON_WINDOW_HIDDEN", "1", 1);
-    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0, 0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0}));
     const char *why;
     gt4_vol *vol = gt4_vol_open(argv[1], &why);
     CHECK(vol);

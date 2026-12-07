@@ -518,10 +518,6 @@ int video_fsr_available(void)
 {
     return 0;
 }
-int video_set_vsync(int)
-{
-    return 0;
-}
 void video_ui_quality(int, float)
 {
 }

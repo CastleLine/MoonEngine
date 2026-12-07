@@ -42,7 +42,7 @@ static int timed_frame(race_view *v)
 int main(int argc, char **argv)
 {
     CHECK(argc>=3);
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     video_set_menu_pacing(0);
     video_performance_options(0, 0);

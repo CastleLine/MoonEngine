@@ -107,7 +107,7 @@ int moon_options_save(const moon_options *s)
 }
 static const char *canonical_key(const char *key, char out[64])
 {
-    const char *video[] = {"width",     "height",      "fullscreen",     "vsync",
+    const char *video[] = {"width",     "height",      "fullscreen",
                            "upscaling", "ui_filter",   "text_sharpness", "aspect_ratio",
                            "renderer",  "low_latency", "fps_limit"};
     for (unsigned i = 0; i < sizeof video / sizeof *video; i++)

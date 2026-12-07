@@ -50,7 +50,7 @@ int main(int argc, char **argv)
     setenv("MOON_RACE_AUTOPILOT", "1", 1);
     setenv("MOON_RACE_SPEED", "1", 1);
 #endif
-    plat_video_desc video = {640, 480, 0, 0, 0};
+    plat_video_desc video = {640, 480, 0, 0};
     CHECK(!plat_video_init(&video));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     const char *why;

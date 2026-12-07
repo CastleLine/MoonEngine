@@ -17,7 +17,7 @@ int main(int argc, char **argv)
 {
     if (argc < 3)
         return 1;
-    if (plat_video_init(&(plat_video_desc){640, 480, 0, 0, 0}))
+    if (plat_video_init(&(plat_video_desc){640, 480, 0, 0}))
         return 1;
     SDL_HideWindow(plat_sdl_window());
     race_view *v = race_view_open(argv[1]);

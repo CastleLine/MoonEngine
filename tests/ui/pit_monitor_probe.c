@@ -25,7 +25,7 @@ static void order(void *u, int kind, int value)
 int main(int argc, char **argv)
 {
     CHECK(argc==2 || argc==3);
-    plat_video_desc video = {640, 480, 0, 0, 0};
+    plat_video_desc video = {640, 480, 0, 0};
     CHECK(!plat_video_init(&video));
     SDL_HideWindow(plat_sdl_window());
     const char *error;

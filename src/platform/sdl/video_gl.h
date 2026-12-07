@@ -87,7 +87,6 @@ void video_begin_scene(void);
 void video_end_scene(void);
 /* UI filtering: 0 linear, 1 sharp cubic, 2 nearest. Text is separate. */
 void video_ui_quality(int filter, float text_sharpness);
-int video_set_vsync(int enabled);
 void video_performance_options(int low_latency, int fps_limit);
 /* A rectangle of the virtual screen as a GL viewport in frame pixels. */
 #ifndef __SWITCH__

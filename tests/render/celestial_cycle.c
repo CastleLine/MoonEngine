@@ -96,7 +96,7 @@ static int run(int argc, char **argv)
     }
     CHECK(moon_night_at(5.99f).sun[1]<0 && moon_night_at(6.01f).sun[1]>0);
     CHECK(moon_night_at(17.99f).moon[1]<0 && moon_night_at(18.01f).moon[1]>0);
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     video_started = 1;
     SDL_HideWindow(plat_sdl_window());
     const float hours[] = {8, 12, 16, 20, 0, 4};

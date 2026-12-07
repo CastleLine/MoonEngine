@@ -53,7 +53,6 @@ int plat_jpeg_png(const uint8_t *jpeg, size_t size, uint8_t **png, size_t *lengt
 typedef struct {
     int width, height;
     int fullscreen;
-    int vsync;
     int upscale; /* 0 native; 1..4 FSR 1 ultra quality/quality/balanced/performance */
     int backend; /* PC graphics API: 0 OpenGL, 1 Vulkan. Ignored by Switch. */
     int x, y;    /* windowed position, used only when placed is nonzero */

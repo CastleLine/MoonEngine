@@ -67,7 +67,7 @@ static int baked_frame(int enabled, int blended, float alpha, uint8_t pixel[3])
 }
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     video_scene_quality(1, 2);
     r3d_modern_lighting(1);

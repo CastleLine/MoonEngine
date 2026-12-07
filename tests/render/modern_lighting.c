@@ -230,7 +230,7 @@ static float white_environment(float nv)
 }
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     uint8_t original[65536], modern[65536], restored[65536];
     const int at = (64 * 128 + 64) * 4;

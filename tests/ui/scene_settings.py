@@ -21,9 +21,9 @@ with tempfile.TemporaryDirectory(dir=output) as directory:
         assert result.returncode == 0 and "call of nil" not in log and "undefined" not in log, log
         return log
     def visible_rows(log):
-        return set(re.findall(r"^tree +Composite (AspectRatio|WindowMode|Resolution|UIFilter|TextSharpness|VSync|Upscaling|DesktopInput|PCPreset|MapEdgePan|InputHints|SpatialVisibility|ResidentReflections|MainMenuOverview|AntiAliasing|RenderScale|TextureSmoothing|TextureFiltering|ReflectionQuality) vis=1", log, re.M))
+        return set(re.findall(r"^tree +Composite (AspectRatio|WindowMode|Resolution|UIFilter|TextSharpness|Upscaling|DesktopInput|PCPreset|MapEdgePan|InputHints|SpatialVisibility|ResidentReflections|MainMenuOverview|AntiAliasing|RenderScale|TextureSmoothing|TextureFiltering|ReflectionQuality) vis=1", log, re.M))
     log = run("screen", page=0)
-    assert visible_rows(log) == {"AspectRatio", "WindowMode", "Resolution", "VSync", "Upscaling", "UIFilter", "TextSharpness"}, log
+    assert visible_rows(log) == {"AspectRatio", "WindowMode", "Resolution", "Upscaling", "UIFilter", "TextSharpness"}, log
     log = run("classic")
     assert visible_rows(log) == {"AntiAliasing", "RenderScale", "TextureSmoothing", "TextureFiltering", "ReflectionQuality",
                                  "ResidentReflections", "SpatialVisibility"}, log

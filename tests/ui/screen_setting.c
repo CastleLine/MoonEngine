@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     CHECK(!memcmp(actual, race, sizeof race));
     race_pause_display_options_for(1, actual);
     CHECK(!memcmp(actual, replay, sizeof replay));
-    plat_video_desc desc = {896, 448, 0, 0, 0};
+    plat_video_desc desc = {896, 448, 0, 0};
     CHECK(!plat_video_init(&desc));
     SDL_HideWindow(SDL_GL_GetCurrentWindow());
     plat_video_set_view(640, 448);

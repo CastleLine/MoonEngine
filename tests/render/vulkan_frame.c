@@ -118,7 +118,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc == 3);
     SDL_setenv("MOON_WINDOW_HIDDEN", "1", 1);
-    plat_video_desc desc = {320, 240, 0, 0, 0, !strcmp(argv[1], "vulkan")};
+    plat_video_desc desc = {320, 240, 0, 0, !strcmp(argv[1], "vulkan")};
     CHECK(plat_video_init(&desc) == 0);
     CHECK(!SDL_GL_GetCurrentContext() == desc.backend);
     CHECK(r3d_available());

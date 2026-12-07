@@ -210,7 +210,7 @@ int main(int argc, char **argv)
     camera_cuts = cut_negative || (argc == 3 && !strcmp(argv[2], "--camera-cuts"));
     int mute_negative = argc == 3 && !strcmp(argv[2], "--capture-stems-negative");
     int stems = capture_stems = argc == 3 && (!strcmp(argv[2], "--capture-stems") || mute_negative);
-    plat_video_desc desc = {640, 448, 0, 0, 0};
+    plat_video_desc desc = {640, 448, 0, 0};
     CHECK(!plat_video_init(&desc));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     const char *cars[] = {"crx_sir_90", "mustang_gt_05"};

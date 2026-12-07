@@ -170,6 +170,8 @@ std::shared_ptr<Image> Context::image(int w, int h, VkFormat format, int levels)
                  (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                         : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     check(vkCreateImage(device, &info, nullptr, &im->handle), "vkCreateImage");
+    if (texstats && (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT))
+        texstat_new_textures++;
     VkMemoryRequirements requirements;
     vkGetImageMemoryRequirements(device, im->handle, &requirements);
     VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
@@ -551,6 +553,10 @@ void Context::upload(Image &im, int level, int x, int y, int w, int h, GLenum fo
     copy.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
     vkCmdCopyBufferToImage(command, arena.handle, im.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                            &copy);
+    if (texstats) {
+        texstat_uploads++;
+        texstat_bytes += (uint64_t)w * (uint64_t)h * 4;
+    }
     transition(im, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 void Context::read(Image &im, int x, int y, int w, int h, GLenum format, void *pixels)
@@ -781,14 +787,20 @@ bool Context::resize_swapchain()
         return false;
     }
     check(result, "present modes");
-    if (!vsync)
-        for (auto candidate : modes) {
-            if (candidate == VK_PRESENT_MODE_MAILBOX_KHR ||
-                candidate == VK_PRESENT_MODE_IMMEDIATE_KHR)
-                mode = candidate;
-            if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
-                break;
-        }
+    bool have_immediate = false, have_mailbox = false;
+    for (auto candidate : modes) {
+        if (candidate == VK_PRESENT_MODE_IMMEDIATE_KHR)
+            have_immediate = true;
+        if (candidate == VK_PRESENT_MODE_MAILBOX_KHR)
+            have_mailbox = true;
+    }
+    if (have_immediate)
+        mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    else if (have_mailbox)
+        mode = VK_PRESENT_MODE_MAILBOX_KHR;
+    else
+        fprintf(stderr, "render: IMMEDIATE and MAILBOX present modes are unsupported; "
+                        "falling back to FIFO (uncapped presentation is unavailable here)\n");
     VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = surface;
     info.minImageCount = caps.minImageCount + 1;
@@ -827,8 +839,7 @@ bool Context::resize_swapchain()
         return false;
     }
     check(result, "vkCreateSwapchainKHR");
-    fprintf(stderr, "render: swapchain present mode=%s vsync=%d\n", present_mode_name(mode),
-            vsync ? 1 : 0);
+    fprintf(stderr, "render: swapchain present mode=%s\n", present_mode_name(mode));
     if (swapchain)
         vkDestroySwapchainKHR(device, swapchain, nullptr);
     swapchain = replacement;
@@ -975,6 +986,14 @@ void Context::present()
         if (!defer_submission)
             reset_submission();
     }
+    if (texstats && ++texstat_frame % 60 == 0) {
+        fprintf(stderr, "vk texstat: uploads=%llu bytes=%llu rebinds=%llu new_textures=%llu\n",
+                (unsigned long long)texstat_uploads, (unsigned long long)texstat_bytes,
+                (unsigned long long)statistics.vk_bind_descriptors,
+                (unsigned long long)texstat_new_textures);
+        texstat_uploads = texstat_bytes = texstat_new_textures = 0;
+        statistics.vk_bind_descriptors = 0;
+    }
 }
 void Context::close()
 {
@@ -1057,7 +1076,7 @@ extern "C" void moon_vk_scene_begin(int first)
         moon::active->pass_mark("scene");
     }
 }
-extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
+extern "C" int moon_vk_render_open(SDL_Window *window)
 {
     using namespace moon;
     active = std::make_unique<Context>();
@@ -1075,7 +1094,7 @@ extern "C" int moon_vk_render_open(SDL_Window *window, int vsync)
     if (getenv("MOON_VK_PROFILE_PASSES"))
         c.low_latency = true;
     c.stream_geometry = getenv("MOON_VK_STREAM_GEOMETRY") != nullptr;
-    c.vsync = vsync != 0;
+    c.texstats = getenv("MOON_VK_TEXSTATS") != nullptr;
     try {
         check(volkInitialize(), "Vulkan loader");
         unsigned count = 0;
@@ -1231,10 +1250,4 @@ extern "C" void moon_vk_render_surface_lost(void)
         moon::active->rebuild_swapchain = true;
     }
 }
-extern "C" int moon_vk_render_vsync(int enabled)
-{
-    auto &c = moon::context();
-    c.vsync = enabled != 0;
-    c.rebuild_swapchain = true;
-    return 1;
-}
+

@@ -4805,8 +4805,7 @@ int main(int argc, char **argv)
     if (app_music_folder(settings.store.path, music_folder, sizeof music_folder))
         fprintf(stderr, "music: folder=%s\n", music_folder);
     int window_w = settings.current.video.width, window_h = settings.current.video.height;
-    int window_full = settings.current.video.fullscreen, upscale = settings.current.video.upscale,
-        video_vsync = settings.current.video.vsync;
+    int window_full = settings.current.video.fullscreen, upscale = settings.current.video.upscale;
     int race_preview = 0, race_active = 0, race_loading = 0, race_drive = 0, loading_preview = 0,
         bench_frames = 0, bench_started = 0, bench_count = 0, bench_frame_index = 0;
     double bench_throughput_seconds = 0;
@@ -4886,16 +4885,6 @@ int main(int argc, char **argv)
             if (!*argv[i] || *end || n < 0 || n > 100)
                 return 2;
             settings.current.text = (int)n;
-            continue;
-        }
-        if (!strcmp(argv[i], "--vsync") && i + 1 < argc) {
-            const char *mode = argv[++i];
-            if (!strcmp(mode, "on"))
-                video_vsync = 1;
-            else if (!strcmp(mode, "off"))
-                video_vsync = 0;
-            else
-                return 2;
             continue;
         }
         if (!strcmp(argv[i], "--first-run")) {
@@ -5364,7 +5353,7 @@ int main(int argc, char **argv)
                     "proj=%s argc=%d", video_settings_skip_intro(), intro_override, startup_intro,
                     show_opening, proj >= 0 && proj < NPROJECTS ? projects[proj] : "?", argc);
 
-    plat_video_desc desc = {window_w, window_h, window_full, video_vsync, upscale};
+    plat_video_desc desc = {window_w, window_h, window_full, upscale};
 #ifndef __SWITCH__
     desc.backend = settings.current.renderer;
 #endif
@@ -8167,8 +8156,8 @@ int main(int argc, char **argv)
         }
         if (shot_due) {
             printf(
-                "video settings: filter=%d text=%d vsync=%d fullscreen=%d size=%dx%d upscaling=%d aspect=%d\n",
-                settings.current.filter, settings.current.text, settings.current.video.vsync,
+                "video settings: filter=%d text=%d fullscreen=%d size=%dx%d upscaling=%d aspect=%d\n",
+                settings.current.filter, settings.current.text,
                 settings.current.video.fullscreen, settings.current.video.width,
                 settings.current.video.height, settings.current.video.upscale,
                 settings.current.aspect);

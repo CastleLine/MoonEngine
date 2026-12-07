@@ -113,7 +113,6 @@ static void benchmark(showroom *s, race_view *v, const char *car)
         return;
     if (frames > 10000)
         frames = 10000;
-    video_set_vsync(0);
     plat_video_begin_frame();
     for (int i = 0; i < 10; i++) {
         benchmark_frame(s, v, car);
@@ -129,7 +128,7 @@ static void benchmark(showroom *s, race_view *v, const char *car)
     }
     double ms =
         (SDL_GetPerformanceCounter() - start) * 1000.0 / SDL_GetPerformanceFrequency() / frames;
-    fprintf(stderr, "renderer benchmark: %d frames %.3f ms/frame (CPU + GPU, vsync off)\n", frames,
+    fprintf(stderr, "renderer benchmark: %d frames %.3f ms/frame (CPU + GPU, uncapped)\n", frames,
             ms);
 #ifdef MOON_PC_VULKAN
     if (moon_vk_render_active()) {
@@ -177,7 +176,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: showroom_probe disc car output.png [color] [seconds]\n");
         return 2;
     }
-    plat_video_desc desc = {640, 448, 0, 0, getenv("MOON_UPSCALE") != NULL};
+    plat_video_desc desc = {640, 448, 0, getenv("MOON_UPSCALE") != NULL};
     const char *size =
         getenv("MOON_WINDOW"); /* e.g. 1920x1344: GPU captures at that resolution */
     if (size && sscanf(size, "%dx%d", &desc.width, &desc.height) != 2)

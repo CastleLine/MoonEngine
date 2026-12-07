@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc>=3);
     /* The catalogue uploads the real disc icon, requiring a video context. */
-    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0, 0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     gt4_save_init(argv[2]);
     const char *why;

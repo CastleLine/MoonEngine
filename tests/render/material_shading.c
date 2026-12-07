@@ -138,7 +138,7 @@ static void expected(const fixture *f, float rgb[3])
 
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     const int negative = argc > 1 && !strcmp(argv[1], "--negative");
     uint8_t pixels[SIZE * SIZE * 4], original[SIZE * SIZE * 4], restored[SIZE * SIZE * 4];

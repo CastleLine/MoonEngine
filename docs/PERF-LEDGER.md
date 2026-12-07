@@ -128,7 +128,50 @@ extra vblank in the present path.
    reported `swapchain images=` count before changing anything.
 2. After that lands, the remaining gap is 24.6 ms → 16.7 ms of real GPU work.
 
+## Acquire overlap — change landed, Shiro number still missing
+
+The acquire cost two refreshes because the frame's render commands were recorded into the
+same command buffer as the present blit and were only submitted **after**
+`vkAcquireNextImageKHR` returned, so the GPU had nothing queued during the vblank wait.
+
+Change in `Context::present` (`vk_context.cpp`): under FIFO, with the frame still recording,
+probe the image first with `vkAcquireNextImageKHR(..., 0)`.
+- image already free → keep render + blit in one submission (unchanged immediate path;
+  `vulkan_submission` still sees 120 submissions / 120 frames);
+- `VK_TIMEOUT`/`VK_NOT_READY` → `flush()` the render submission first, rotate to the spare,
+  then block for the image, so the GPU runs during the wait and only the blit remains after it.
+
+Gated on `!split_present && !low_latency && defer_submission`; `MOON_VK_NO_DEFER`,
+`MOON_VK_SPLIT_PRESENT`, the pass profiler and the vsync-off / probe path keep their old
+single-submission behaviour. No GL path touched. `MOON_VK_TIMING`, `MOON_VK_IMAGES` unchanged.
+
+Cortex gates (llvmpipe — **no real GPU**): build 0; `vulkan_frame`, `vulkan_frame_negative`,
+`vulkan_implicit_close`, `vulkan_implicit_close_negative` pass (pixels identical);
+`vulkan_surface`, `vulkan_variants`, `vulkan_cache`, `vulkan_submission` pass. Headless Tsukuba
+autopilot, `--renderer vulkan --drive --race-course tsukuba --bench-frames 200` → exit 0,
+1280x720 capture, mean 60.6, 74.6 % of pixels lit (non-black). With `MOON_VK_TIMING=1` the line
+still prints (`acquire=0.00 ms present=63.77 ms` on llvmpipe — the wait moved into present, the
+total is what matters).
+
+**Not measured on Shiro.** Same command as the A/B above, `MOON_VK_TIMING=1
+MOON_BENCH_NO_SYNC=1`, vsync on: if median frame does not fall from 45.6 ms, this is a rejected
+hypothesis; if the wait merely moves from acquire to present without moving the median, reject it.
+
 ## Rule for every entry
 
 Number first, opinion second. A failed gate is a result, not a failure. Anything not
 measured is written as "not measured".
+
+## vsync removed — present mode is always uncapped (2026-12-07)
+
+Captain's decision: "Yes off by default. Always. Actually delete vsync in general".
+
+Measured on Shiro (Intel UHD 620, Vulkan, 1600x900): vsync off / `IMMEDIATE` gives a
+**11.5 ms median (86 fps)**; vsync on / `FIFO` gives **45.6 ms (22 fps)**, where
+`vkAcquireNextImageKHR` alone blocks **32.9 ms** (`MOON_VK_TIMING`). Extra swapchain images
+(3/4/5) and splitting the render submission did not help. FIFO is unusable on this driver
+class, so the engine never selects it again: swapchain creation prefers `IMMEDIATE`, then
+`MAILBOX`, and only falls back to `FIFO` (one log line) when neither is supported. The
+`vsync` setting, `--vsync` flag, both menu rows, its config key and the SDL swap-interval
+call are gone; an old options file with the key still loads and ignores it. `MOON_VK_TIMING`,
+`MOON_VK_IMAGES`, `MOON_VK_NO_DEFER`, the profiler and the deferred pipeline are unchanged.

@@ -23,7 +23,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc>=3);
     SDL_setenv("MOON_WINDOW_HIDDEN", "1", 1);
-    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0, 0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640, 480, 0, 0}));
     menu_options_storage(NULL);
     snprintf(option_path, sizeof option_path, "%s", argv[2]);
     const char *why;

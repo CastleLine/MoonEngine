@@ -42,7 +42,7 @@ int main(int argc,char **argv)
 {
     CHECK(argc>=3);char msg[256];const char *error=NULL;
 #ifdef MOON_SPECS_SCREENSHOT
-    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));plat_video_set_view(640,480);
 #endif
     gt4_vol *vol=gt4_vol_open(argv[1],&error);CHECK(vol);CHECK(gt4_game_load_disc(argv[1]));

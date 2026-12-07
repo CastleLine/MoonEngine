@@ -46,7 +46,7 @@ static void graphics_size(SDL_Window *win, int *width, int *height)
 #endif
     SDL_GL_GetDrawableSize(win, width, height);
 }
-static int vsync, upscale, scene_upscale;
+static int upscale, scene_upscale;
 #ifdef __ANDROID__
 /* Android render-scale: 0 full output, 1 = 75%, 2 = 50%, 3 = 35%. */
 static int android_scene_scale;
@@ -470,7 +470,7 @@ int plat_video_init(const plat_video_desc *d)
 #endif
 #ifdef MOON_PC_VULKAN
     if (backend == 1) {
-        if (!moon_vk_render_open(window, d->vsync))
+        if (!moon_vk_render_open(window))
             return -1;
     } else
 #endif
@@ -516,14 +516,7 @@ int plat_video_init(const plat_video_desc *d)
     if (capture_size && (sscanf(capture_size, "%dx%d", &capture_w, &capture_h) != 2 ||
                          capture_w < 1 || capture_h < 1 || capture_w > 4096 || capture_h > 4096))
         capture_w = capture_h = 0;
-    vsync = d->vsync;
     upscale = d->upscale;
-#ifdef MOON_PC_VULKAN
-    if (moon_vk_render_active())
-        moon_vk_render_vsync(vsync);
-    else
-#endif
-        SDL_GL_SetSwapInterval(vsync ? 1 : 0);
 
     program2d = gl_program(vs2d, fs2d);
     if (!program2d)
@@ -1489,20 +1482,6 @@ void video_ui_quality(int filter, float sharpness)
     video_flush2d();
     ui_filter = filter < 0 ? 0 : filter > 2 ? 2 : filter;
     text_sharpness = fminf(1, fmaxf(0, sharpness));
-}
-
-int video_set_vsync(int enabled)
-{
-#ifdef MOON_PC_VULKAN
-    if (moon_vk_render_active()) {
-        vsync = enabled != 0;
-        return moon_vk_render_vsync(vsync);
-    }
-#endif
-    if (SDL_GL_SetSwapInterval(enabled ? 1 : 0) < 0)
-        return 0;
-    vsync = enabled != 0;
-    return 1;
 }
 
 plat_texture *plat_texture_create(int w, int h, const uint8_t *rgba)

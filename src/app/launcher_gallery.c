@@ -18,7 +18,7 @@ static void frames(menu *m,int count)
 int launcher_capture_gallery(const char *disc,const char *folder)
 {
     int ok=0;menu *m=NULL;photo_travel *photo=NULL;gt4_vol *vol=NULL;
-    if(plat_video_init(&(plat_video_desc){1280,960,0,0,0}))return 1;
+    if(plat_video_init(&(plat_video_desc){1280,960,0,0}))return 1;
     SDL_HideWindow(plat_sdl_window());plat_video_set_view(640,480);
     gt4_save_init(folder);const char *why;char error[256];vol=gt4_vol_open(disc,&why);if(!vol)goto done;
     m=menu_open(vol,"photo_shoot",error,sizeof error);if(!m)goto done;

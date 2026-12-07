@@ -146,7 +146,7 @@ struct Context {
     unsigned clear_program = 0;
     uint64_t cpu_draw_prev_ns = 0;
     moon_vk_render_stats statistics = {};
-    bool recording = false, vsync = true, rebuild_swapchain = true;
+    bool recording = false, rebuild_swapchain = true;
     bool sampler_anisotropy = false;
     /* Android destroys the surface when the document picker takes the
        foreground. A known-lost surface is never presented to; the surface and
@@ -164,6 +164,10 @@ struct Context {
     std::vector<unsigned> pass_draws;
     std::map<std::string, std::pair<double, uint64_t>> pass_totals;
     uint64_t pass_frames = 0;
+    /* MOON_VK_TEXSTATS: texture upload traffic, one line every 60 frames. */
+    bool texstats = false;
+    uint64_t texstat_uploads = 0, texstat_bytes = 0, texstat_new_textures = 0;
+    unsigned texstat_frame = 0;
     void pass_mark(const std::string &label);
     DrawCommands emitted;
     State state;

@@ -15,7 +15,7 @@ int main(int argc, char **argv)
         return 2;
     const char *code = argv[2];
     char error[256] = "";
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     race_game *g = race_game_open(argv[1]);
     CHECK(g);

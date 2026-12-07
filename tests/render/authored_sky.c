@@ -40,7 +40,7 @@ static int capture(race_view *v, const char *prefix, const char *name, int pregr
 int main(int argc, char **argv)
 {
     CHECK(argc>=4);
-    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0}));
     SDL_HideWindow(plat_sdl_window());
     r3d_daylight_options(1, -1, 1);
     r3d_night_sky(1);

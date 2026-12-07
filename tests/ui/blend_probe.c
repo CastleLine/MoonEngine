@@ -18,7 +18,7 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
     int result = 1, video_ready = 0;
-    plat_video_desc desc = {640, 480, 0, 0, 0};
+    plat_video_desc desc = {640, 480, 0, 0};
     CHECK(plat_video_init(&desc)==0);
     video_ready = 1;
     SDL_HideWindow(plat_sdl_window());

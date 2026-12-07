@@ -36,7 +36,7 @@ int main(int argc, char **argv)
             shot = argv[i + 1];
     if (!shot)
         return 2;
-    plat_video_desc video = {640, 480, 0, 0, 0, 0};
+    plat_video_desc video = {640, 480, 0, 0, 0};
     if (plat_video_init(&video))
         return 1;
     char error[256];

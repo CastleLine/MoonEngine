@@ -69,7 +69,7 @@ int main(int argc, char **argv)
         film_negative = argc > 4 && !strcmp(argv[4], "--film-negative");
     const char *disc = argv[1];
     char msg[256];
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     gt4_save_init(argv[2]);
     race_game *g = race_game_open(disc);

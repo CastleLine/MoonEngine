@@ -24,7 +24,7 @@ static int frame(int enabled,int aimed,float range,int hdr,unsigned char out[128
     memcpy(out,p,128*128*4);free(p);plat_video_end_frame();r3d_mesh_destroy(mesh);return 1;
 }
 int main(int argc,char **argv) {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));SDL_HideWindow(plat_sdl_window());
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));SDL_HideWindow(plat_sdl_window());
     unsigned char off[65536],on[65536],away[65536],short_range[65536],restored[65536],hdr[65536];
     CHECK(frame(0,1,60,0,off));CHECK(frame(argc>1 && !strcmp(argv[1],"--negative")?0:1,1,60,0,on));
     CHECK(frame(1,0,60,0,away));CHECK(frame(1,1,1,0,short_range));CHECK(frame(0,1,60,0,restored));

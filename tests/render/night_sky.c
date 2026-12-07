@@ -32,7 +32,7 @@ int main(int argc,char **argv) {
         CHECK(fabsf(norm-1)<1e-5f);
         if(a.sun[1]<0)CHECK(a.direct[0]==0&&a.direct[1]==0&&a.direct[2]==0);
     }
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));SDL_HideWindow(plat_sdl_window());r3d_night_sky(1);
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));SDL_HideWindow(plat_sdl_window());r3d_night_sky(1);
     unsigned char noon[65536],night[65536],repeat[65536],dawn[65536];
     CHECK(sky(12,noon));CHECK(sky(argc>1?12:0,night));CHECK(sky(0,repeat));CHECK(sky(6,dawn));
     unsigned long day_sum=0,night_sum=0;int stars=0;

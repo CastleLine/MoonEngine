@@ -94,3 +94,12 @@ clear left/right, lap and course distance from the live model.
 `--lab-seek` is walled: the replay tape is a forward command tape
 (`race_game.c:1052` reads `g->tape_at`), with no saved frame index; a seek
 would need a new format. The tool reports that wall and exits non-zero.
+
+## Present mode — vsync removed (2026-12-07)
+
+The `vsync` setting, `--vsync` flag, both menu rows and the SDL swap-interval call are gone.
+Present mode now prefers `IMMEDIATE`, then `MAILBOX`, and only falls back to `FIFO` (logged)
+when neither exists. On Shiro (UHD 620, Vulkan, 1600x900) `IMMEDIATE` measured 11.5 ms
+median (86 fps) against FIFO's 45.6 ms (22 fps), with `vkAcquireNextImageKHR` alone blocking
+32.9 ms. The lab keeps `MOON_VK_TIMING`, `MOON_VK_IMAGES`, `MOON_VK_NO_DEFER` and the
+deferred-submission path for A/B.

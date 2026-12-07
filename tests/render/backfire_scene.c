@@ -6,7 +6,7 @@
 int main(int argc, char **argv)
 {
     CHECK(argc>=3);
-    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){640,480,0,0}));
     SDL_HideWindow(plat_sdl_window());
     race_view *v = race_view_open(argv[1]);
     CHECK(v);

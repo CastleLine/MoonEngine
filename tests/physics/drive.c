@@ -465,7 +465,7 @@ int main(int argc, char **argv)
             travel0[k][i] = f32(c + CAR_WHEELS + i * WHEEL_SIZE + WHEEL_TRAVEL);
     }
 
-    plat_video_desc desc = {1280, 896, 0, 1, 1};
+    plat_video_desc desc = {1280, 896, 0, 1};
     if (plat_video_init(&desc) != 0) {
         fprintf(stderr, "cannot open a window: %s\n", SDL_GetError());
         return 1;

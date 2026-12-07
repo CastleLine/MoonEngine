@@ -137,14 +137,14 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
 #endif
     s->persist = persist;
 #ifdef __SWITCH__
-    s->current.video = (plat_video_desc){1280, 720, 1, 1, 0};
+    s->current.video = (plat_video_desc){1280, 720, 1, 0};
     /* P: Switch always starts in 16:9, including older SD configurations. */
     s->current.aspect = 1;
     s->current.scene_resolution = MOON_SWITCH_PERFORMANCE;
     s->current.touch_menu = 1;
     moon_options_load(&s->store,NULL,NULL);
 #else
-    s->current.video = (plat_video_desc){1600, 900, 0, 1, 0};
+    s->current.video = (plat_video_desc){1600, 900, 0, 0};
 #endif
     /* Classic starts with texture/glyph coverage from the disc. Optional
        PC sharpening remains available and existing preferences still load. */
@@ -173,7 +173,7 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
 #endif
 #ifdef __ANDROID__
     s->current.renderer = 1;
-    s->current.video = (plat_video_desc){1280, 720, 1, 1, 0};
+    s->current.video = (plat_video_desc){1280, 720, 1, 0};
     s->current.aspect = 1;
     s->current.desktop = s->current.edge_pan = 0;
     s->current.touch_menu = 1;
@@ -332,8 +332,6 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
                 s->current.video.height = value;
             if (!strcmp(key, "fullscreen") && (value == 0 || value == 1))
                 s->current.video.fullscreen = value;
-            if (!strcmp(key, "vsync") && (value == 0 || value == 1))
-                s->current.video.vsync = value;
             if (!strcmp(key, "low_latency") && value >= 0 && value <= 1)
                 s->current.low_latency = value;
             if (!strcmp(key, "fps_limit") && value >= 0 && value <= 1000)
@@ -361,9 +359,9 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
 static void save(video_settings *s)
 {
     const pc_video_options *v = &s->current;
-    const char *keys[] = {"graphics.width", "graphics.height", "graphics.fullscreen", "graphics.vsync", "graphics.upscaling", "graphics.ui_filter",
+    const char *keys[] = {"graphics.width", "graphics.height", "graphics.fullscreen", "graphics.upscaling", "graphics.ui_filter",
                          "graphics.text_sharpness", "graphics.aspect_ratio", "graphics.low_latency", "graphics.fps_limit", "controls.desktop_menu", "controls.gtmode_edge_pan", "interface.input_hints", "interface.main_menu_overview", "graphics.spatial_visibility", "graphics.resident_reflections", "interface.smooth_mouse_cursor", "interface.mouse_hover_feedback", "interface.compact_car_strip", "interface.graphics_swap_key", "interface.controller_tiles"};
-    int values[] = {v->video.width, v->video.height, v->video.fullscreen, v->video.vsync,
+    int values[] = {v->video.width, v->video.height, v->video.fullscreen,
                     v->video.upscale, v->filter, v->text, v->aspect, v->low_latency, v->fps_limit, v->desktop, v->edge_pan, v->input_hints, v->main_menu, v->spatial_visibility, v->resident_reflections, v->smooth_cursor, v->hover_feedback, v->compact_cars, v->graphics_swap, v->controller_tiles};
     for (int i = 0; i < (int)(sizeof values / sizeof values[0]); i++) {
         char value[32];
@@ -452,7 +450,6 @@ enum {
     VS_FULLSCREEN,
     VS_RESOLUTION,
     VS_ASPECT,
-    VS_VSYNC,
     VS_UPSCALE,
     VS_FILTER,
     VS_TEXT,
@@ -561,7 +558,6 @@ static const video_setting_info vs_info_values[VS_COUNT] = {
     {"Video", "Window Mode", "A window, or the whole screen.", 2, vs_mode},
     {"Video", "Resolution", "The window's size.", 6, vs_size},
     {"Video", "Aspect Ratio", "The game's picture: the original 4:3 or widescreen.", 2, vs_ratio},
-    {"Video", "VSync", "Wait for the display's refresh.", 2, vs_off_on},
     {"Video", "Upscaling", "Render below the window's size and sharpen it back (FSR).", 5, vs_fsr},
     {"Video", "UI Filter", "How the menus' pictures are scaled.", 3, vs_filter},
     {"Video", "Text Clarity", "Sharpen the menus' text.", 5, vs_text},
@@ -719,7 +715,6 @@ int video_setting_get(const video_settings *s, int i)
                 return k;
         return 0;
     case VS_ASPECT: return v->aspect != 0;
-    case VS_VSYNC: return v->video.vsync != 0;
     case VS_UPSCALE: return v->video.upscale >= 0 && v->video.upscale < 5 ? v->video.upscale : 0;
     case VS_FILTER: return v->filter >= 0 && v->filter < 3 ? v->filter : 0;
     case VS_TEXT: return v->text / 25 < 5 ? v->text / 25 : 4;
@@ -870,7 +865,6 @@ void video_setting_set(video_settings *s, int i, int value)
         v->video.height = sizes[value][1];
         break;
     case VS_ASPECT: v->aspect = value; break;
-    case VS_VSYNC: v->video.vsync = value; break;
     case VS_UPSCALE:
         v->video.upscale = value;
         v->antialiasing = 0;
@@ -992,8 +986,6 @@ void video_settings_apply_current(video_settings *s)
 #ifndef __SWITCH__
     r3d_scene_options(v->spatial_visibility, v->resident_reflections);
 #endif
-    if (!video_set_vsync(v->video.vsync))
-        v->video.vsync = 0;
     if (!video_set_upscale(v->video.upscale))
         v->video.upscale = 0;
     quality(v);
@@ -1077,7 +1069,6 @@ static void read_draft(video_settings *s)
     }
     v->filter = s->choices[3]->focus_index;
     v->text = s->choices[4]->focus_index * 25;
-    v->video.vsync = s->choices[5]->focus_index;
     v->video.upscale = s->choices[6]->focus_index;
 #ifdef __SWITCH__
     v->scene_resolution = s->choices[7]->focus_index;
@@ -1475,13 +1466,13 @@ static int focus(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
    preset row joins Display so every tab has room for the thumb. */
 enum { VIDEO_TAB_COUNT = 3 };
 static const int tab_rows[VIDEO_TAB_COUNT][11] = {
-    {8, 0, 1, 2, 3, 5, -1}, {4, 6, 17, 11, 12, 16, -1}, {7, 9, 10, 13, 14, 15, -1}};
+    {8, 0, 1, 2, 3, -1}, {4, 6, 17, 11, 12, 16, -1}, {7, 9, 10, 13, 14, 15, -1}};
 #else
 /* P: one page per Options tile, as the game's own Options: Screen (the display), then the
    PC Settings section's Graphics, Light & Shadow, Controls, Music and Presets. */
 enum { VIDEO_TAB_COUNT = 7 };
 static const int tab_rows[VIDEO_TAB_COUNT][16] = {
-    {0, 1, 2, 5, 6, 3, 4, -1},
+    {0, 1, 2, 6, 3, 4, -1},
     {17, 18, 19, 20, 23, 12, 11, -1},
     /* UI row indices are separate from the launcher API's VS_* enum. */
     {25, 26, 39, 56, -1},
@@ -1870,7 +1861,6 @@ static int enter(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     s->choices[2]->focus_index = size;
     s->choices[3]->focus_index = s->current.filter;
     s->choices[4]->focus_index = (s->current.text + 12) / 25;
-    s->choices[5]->focus_index = s->current.video.vsync;
     s->choices[6]->focus_index = s->current.video.upscale;
 #ifndef __SWITCH__
 #ifndef __ANDROID__
@@ -2102,8 +2092,6 @@ static int apply(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
 #ifndef __SWITCH__
     r3d_scene_options(s->draft.spatial_visibility, s->draft.resident_reflections);
 #endif
-    if (!video_set_vsync(s->draft.video.vsync))
-        s->draft.video.vsync = s->current.video.vsync;
     if (!video_set_upscale(s->draft.video.upscale))
         s->draft.video.upscale = 0;
 #ifdef __SWITCH__
@@ -2203,7 +2191,7 @@ void video_settings_attach(video_settings *s, menu *m)
                            "Resolution",
                            "UIFilter",
                            "TextSharpness",
-                           "VSync",
+                           NULL,
                            "Upscaling",
                            "DesktopInput",
                            "PCPreset",
@@ -2223,7 +2211,7 @@ void video_settings_attach(video_settings *s, menu *m)
                            "DownloadMusic"};
     const char *titles[] = {
         "Aspect Ratio",      "Window Mode",   "Resolution",    "UI Filter",
-        "Text Clarity",      "VSync",         "Upscaling",     "Desktop Input",
+        "Text Clarity",      NULL,            "Upscaling",     "Desktop Input",
         "PC Preset",         "Map Edge Pan",  "Input Hints",   "Spatial Visibility",
         "GPU Reflections",   "Main Menu",     "Smooth Cursor", "Hover Feedback",
         "Compact Car Strip", "Anti-Aliasing", "3D Resolution", "Texture Smoothing", "Texture Filtering", "Car Shadows", "Material Shading", "Reflection Quality", "Shadow Maps", "Realistic Lighting", "Realistic Skybox", "Solar Time", "Sun / Moon Cycle", "HDR", "Sun Rays", "Preset Files", "Save Transfer", "Ambient Occlusion",
@@ -2310,6 +2298,11 @@ void video_settings_attach(video_settings *s, menu *m)
     for (int i = 0; i < rows; i++) {
         /* row 41 of the list is Shadow Filter, kept after the Tweaks rows 41..55 */
         const int at = i < 41 ? i : i == 41 ? 57 : i == 42 ? 58 : 59;
+        if (!names[i]) {
+            s->rows[at] = NULL;
+            s->choices[at] = NULL;
+            continue;
+        }
         ui_widget *w = ui_widget_copy(ui, sample);
         w->name = names[i];
 #ifndef __SWITCH__

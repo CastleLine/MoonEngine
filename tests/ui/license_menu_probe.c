@@ -27,7 +27,7 @@ int main(int argc, char **argv)
 {
     CHECK(argc==3 || argc==4);
     int negative = argc == 4 && !strcmp(argv[3], "--negative");
-    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){960,720,0,0}));
     SDL_HideWindow(SDL_GetWindowFromID(1));
     plat_video_set_view(640, 480);
     race_game *g = race_game_open(argv[1]);

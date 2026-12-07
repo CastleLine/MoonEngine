@@ -20,7 +20,7 @@ static int clouds(int enabled,float seconds,uint8_t out[128*128*4]) {
     r3d_night_sky(enabled);r3d_begin(0,0,640,448,NULL);if(!r3d_begin_target(128))return 0;r3d_draw(mesh,&v);r3d_end_target(out);r3d_mesh_destroy(mesh);return 1;
 }
 int main(int argc,char **argv){
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));SDL_HideWindow(plat_sdl_window());
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));SDL_HideWindow(plat_sdl_window());
     uint8_t clear[128*128*4],cloudy[128*128*4],repeat[128*128*4],wind[128*128*4],restored[128*128*4];
     CHECK(clouds(0,0,clear));CHECK(clouds(argc>1 && !strcmp(argv[1],"--negative")?0:1,0,cloudy));CHECK(clouds(1,0,repeat));CHECK(clouds(1,300,wind));CHECK(clouds(0,0,restored));
     unsigned changed=0,moved=0;for(unsigned i=0;i<sizeof clear;i++){changed+=clear[i]!=cloudy[i];moved+=wind[i]!=repeat[i];}

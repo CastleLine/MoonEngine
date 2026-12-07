@@ -120,7 +120,7 @@ int main(int argc, char **argv)
     r3d_mesh *receiver = NULL, *blocker = NULL, *glass = NULL, *cutout = NULL;
     unsigned char off[BYTES], clear[BYTES], blocked[BYTES], moved[BYTES], transparent[BYTES],
         last[BYTES], restored[BYTES];
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     started = 1;
     SDL_HideWindow(plat_sdl_window());
     receiver = quad(0, 6, 1, 0, 0);

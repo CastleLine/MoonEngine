@@ -407,7 +407,7 @@ int main(int argc, char **argv)
     menu_options_storage(NULL);
     const char *why;
     char error[256];
-    plat_video_desc desc = {640, 480, 0, 0, 0};
+    plat_video_desc desc = {640, 480, 0, 0};
     CHECK(plat_video_init(&desc)==0);
     gt4_vol *v = gt4_vol_open(argv[1], &why);
     CHECK(v);

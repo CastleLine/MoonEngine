@@ -68,7 +68,7 @@ static int baked_frame(int enabled, int hour, float source, int face, uint8_t pi
 }
 int main(int argc, char **argv)
 {
-    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0,0}));
+    CHECK(!plat_video_init(&(plat_video_desc){128,128,0,0}));
     SDL_HideWindow(plat_sdl_window());
     video_scene_quality(1, 2);
     r3d_material_shading(0);

@@ -17,7 +17,7 @@ typedef struct {
     char channel[16]; /* release channel: "stable" (default) or "nightly" */
 } launcher_preferences;
 typedef struct {
-    int width,height,fullscreen,vsync,upscale,filter,text,aspect;
+    int width,height,fullscreen,upscale,filter,text,aspect;
     int volume[7];
     gt4_pad_config pad[2];
 } launcher_options;

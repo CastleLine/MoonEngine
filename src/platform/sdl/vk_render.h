@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-int moon_vk_render_open(SDL_Window *window, int vsync);
+int moon_vk_render_open(SDL_Window *window);
 void moon_vk_render_close(void);
 int moon_vk_render_active(void);
 /* The scene target is about to be cleared: the next pass may discard its old contents. */
@@ -24,7 +24,6 @@ void moon_vk_render_low_latency(int enabled);
 void moon_vk_render_pass_report(void);
 void moon_vk_render_pass_reset(void);
 void moon_vk_gpu_mark(const char *label);
-int moon_vk_render_vsync(int enabled);
 typedef struct {
     uint64_t submissions, passes, draws, readbacks;
     uint64_t vertex_upload_bytes, uniform_upload_bytes, streamed_draws, resident_draws;

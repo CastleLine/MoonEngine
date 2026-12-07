@@ -651,7 +651,7 @@ static void present_wait(menu *m, float seconds, void *user)
     if (!presentation_clock)
         presentation_clock = start;
     /* Sync(1/60) is one field on the PS2. Wait to a running deadline, not
-       from now: with vsync a frame lasts almost exactly 1/60 s, and timing
+       from now: on a 60 Hz display a frame lasts almost exactly 1/60 s, and timing
        from each call's start made every other Sync present two frames
        (17/33 ms, the Tune Shop dialog's entrance stuttering). A stale
        deadline (no Sync for a while) restarts from now. */

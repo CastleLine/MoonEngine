@@ -62,7 +62,7 @@ int main(int argc, char **argv)
             wanted = 0x12;
         }
     }
-    plat_video_desc desc = {640, 448, 0, 0, 0};
+    plat_video_desc desc = {640, 448, 0, 0};
     if (plat_video_init(&desc))
         return 2;
     SDL_HideWindow(SDL_GetWindowFromID(1));
