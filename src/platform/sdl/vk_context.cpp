@@ -947,10 +947,13 @@ void Context::present()
         reset_submission();
     else {
         statistics.frame_rotations++;
-        if (!defer_submission) {
-            swap_submission();
+        /* Rotate even when the fence is deferred: this present submission moves
+           to the spare, and the next frame records into the buffer that held the
+           older (already-waited) submission. Its begin() therefore waits on the
+           previous frame, never on the present still being scanned out. */
+        swap_submission();
+        if (!defer_submission)
             reset_submission();
-        }
     }
 }
 void Context::close()

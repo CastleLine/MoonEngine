@@ -129,8 +129,9 @@ struct Context {
     VkQueryPool queries = VK_NULL_HANDLE;
     unsigned timestamp_bits = 0;
     bool pending = false, timing_written = false, low_latency = false;
-    /* Keep one submission in flight: flush() submits without waiting and the
-       next begin()/present() reuses the spare after its older fence signals. */
+    /* Overlap present with the next frame: flush()/present() submit without
+       waiting and rotate at present end, so the next begin() reuses the buffer
+       whose (older) fence it waits, while the latest present stays in flight. */
     bool defer_submission = false;
     FrameResources spare;
     VkCommandPool pool = VK_NULL_HANDLE;
