@@ -75,3 +75,22 @@ off pass was clean. AI `.../ai-20261207T123608Z` 21 lines; craft
 `.../craft-20261207T124117Z` 22 JSONL events (SEE 5, DECISION 12, ABORT 5);
 phantom 8 lines; engine 7 lines; replay planned. None of these proves the
 captain's route or pixels.
+
+## Quick tools (flag-gated, inert without the flag)
+
+| tool | flag | output |
+|---|---|---|
+| flag index | `--lab-list` | tests/camera/engine/traces lines, then exit |
+| live watch | `--lab-watch <car|all> [--lab-watch-hz N] [--lab-watch-csv file]` | `watch:` stderr + CSV from the live model |
+| fps | `--lab-fps [--lab-fps-overlay]` | `fps: p50=.. p95=.. p99=.. max=.. frames=N` |
+| crash | `--lab-crash-test` | `moon-crash-<pid>-<utc>.txt` with signal, ring, backtrace |
+| seek | `--lab-seek <frame> [--lab-seek-from <tape>]` | wall (see below) |
+
+`--lab-fps` measured `p50=29.697 ms p95=34.145 p99=35.106 max=489.689 frames=119`
+in the studio shot run. Without the flags no `watch:`, `fps:` or crash file is
+written. The watch line carries `v`, target `OF(0x28)`, decision, reason, gap,
+clear left/right, lap and course distance from the live model.
+
+`--lab-seek` is walled: the replay tape is a forward command tape
+(`race_game.c:1052` reads `g->tape_at`), with no saved frame index; a seek
+would need a new format. The tool reports that wall and exits non-zero.

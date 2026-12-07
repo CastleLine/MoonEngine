@@ -9,6 +9,7 @@
 #define MOON_RACE_RUN_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 #include "course_gadget.h"
 #include "race_limits.h"
@@ -146,6 +147,9 @@ void gt4_race_run_ai_craft(gt4_race_run *r);
 void gt4_phantom_sight(uint32_t conductor);
 void gt4_race_run_engine_request(int donor, float scale, int redline);
 void gt4_race_run_engine_apply(gt4_race_run *r);
+void gt4_lab_watch_config(int car, int hz, const char *csv);
+void gt4_lab_ring_add(const char *line);
+void gt4_lab_ring_dump(FILE *f);
 int gt4_race_run_ai_mode(const gt4_race_run *r, int id);
 int gt4_race_run_ai_all_active(const gt4_race_run *r);
 int gt4_race_run_ai_all_difficulty(const gt4_race_run *r);

@@ -17,6 +17,41 @@ static craft_car craft[MOON_MAX_CARS];
 static const gt4_race_run *craft_run;
 static FILE *craft_log;
 static int craft_contact_seen;
+/* Lab watch: live model values, fixed ring for crash dumps. */
+static int lab_watch_car = -1, lab_watch_hz = 10, lab_watch_last = -1;
+static FILE *lab_watch_csv;
+static char lab_ring[600][256];
+static int lab_ring_n, lab_ring_i;
+
+void gt4_lab_ring_add(const char *line)
+{
+    if (!line)
+        return;
+    snprintf(lab_ring[lab_ring_i], sizeof lab_ring[0], "%s", line);
+    lab_ring_i = (lab_ring_i + 1) % 600;
+    if (lab_ring_n < 600)
+        lab_ring_n++;
+}
+
+void gt4_lab_ring_dump(FILE *f)
+{
+    if (!f)
+        return;
+    int start = lab_ring_n < 600 ? 0 : lab_ring_i;
+    for (int k = 0; k < lab_ring_n; k++)
+        fprintf(f, "%s\n", lab_ring[(start + k) % 600]);
+}
+
+void gt4_lab_watch_config(int car, int hz, const char *csv)
+{
+    lab_watch_car = car;
+    lab_watch_hz = hz > 0 ? hz : 10;
+    if (csv && *csv)
+        lab_watch_csv = fopen(csv, "w");
+    if (lab_watch_csv)
+        fprintf(lab_watch_csv,
+                "f,car,v,tgt,dec,why,gap,clearL,clearR,lap,d\n");
+}
 
 int gt4_race_run_ai_mode(const gt4_race_run *r, int id)
 {
@@ -59,10 +94,53 @@ static void ev(unsigned frame, int car, const char *event, const char *why, floa
 {
     if (!craft_log)
         return;
-    fprintf(craft_log,
-            "{\"frame\":%u,\"car\":%d,\"event\":\"%s\",\"why\":\"%s\",\"gap\":%.2f,"
-            "\"clear\":%.2f,\"mode\":%d}\n",
-            frame, car, event, why, (double)gap, (double)clear, mode);
+    char line[256];
+    snprintf(line, sizeof line,
+             "{\"frame\":%u,\"car\":%d,\"event\":\"%s\",\"why\":\"%s\",\"gap\":%.2f,"
+             "\"clear\":%.2f,\"mode\":%d}",
+             frame, car, event, why, (double)gap, (double)clear, mode);
+    gt4_lab_ring_add(line);
+    if (!craft_log)
+        return;
+    fprintf(craft_log, "%s\n", line);
+}
+
+static void lab_watch(gt4_race_run *r, gt4_ai_awareness *a, unsigned frame)
+{
+    if (lab_watch_car < -1 || lab_watch_hz <= 0)
+        return;
+    if ((int)frame % (60 / lab_watch_hz > 0 ? 60 / lab_watch_hz : 1) != 0)
+        return;
+    for (int i = 0; i < a->n; i++) {
+        gt4_ai_car *c = &a->car[i];
+        uint32_t car, obj;
+        float v, tgt;
+        char line[256];
+        if (!c->present || (lab_watch_car >= 0 && c->id != lab_watch_car))
+            continue;
+        car = c->car;
+        obj = car + CAR_FIELD_DRIVER_MODEL;
+        v = GT4_F32(car + CAR_ABS_SPEED) * 3.6f;
+        tgt = GT4_F32(obj + 0x28);
+        snprintf(line, sizeof line,
+                 "watch: f=%u car=%d v=%.1f tgt=%.1f dec=%s why=%s gap=%.1f clearL=%.1f "
+                 "clearR=%.1f lap=%d d=%.1f",
+                 frame, c->id, (double)v, (double)tgt, dec_name(c->decision),
+                 c->reason == 2 ? "room" : c->reason == 3 ? "follow" : "decision",
+                 (double)c->gap, (double)c->clear_l, (double)c->clear_r,
+                 (int)(int16_t)GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT),
+                 (double)GT4_F32(car + CAR_FIELD_COURSE_DISTANCE));
+        fputs(line, stderr);
+        fputc('\n', stderr);
+        gt4_lab_ring_add(line);
+        if (lab_watch_csv)
+            fprintf(lab_watch_csv, "%u,%d,%.1f,%.1f,%s,%s,%.1f,%.1f,%.1f,%d,%.1f\n", frame,
+                    c->id, (double)v, (double)tgt, dec_name(c->decision),
+                    c->reason == 2 ? "room" : c->reason == 3 ? "follow" : "decision",
+                    (double)c->gap, (double)c->clear_l, (double)c->clear_r,
+                    (int)(int16_t)GT4_U16(car + CAR_POSITION + CAR_BLOCK_LAP_COUNT),
+                    (double)GT4_F32(car + CAR_FIELD_COURSE_DISTANCE));
+    }
 }
 
 void gt4_race_run_ai_craft(gt4_race_run *r)
@@ -89,6 +167,7 @@ void gt4_race_run_ai_craft(gt4_race_run *r)
     int aggr = field_mode > 0 ? field_mode - 1 : 0;
     int n = gt4_race_run_ai_aware(r, &a, aggr);
     unsigned frame = gt4_race_run_frames(r);
+    lab_watch(r, &a, frame);
     if (!n)
         return;
     if (a.contact && !craft_contact_seen)

@@ -12,6 +12,9 @@
 #include "android_host.h"
 #endif
 #include <sys/stat.h>
+#include <signal.h>
+#include <execinfo.h>
+#include <time.h>
 #include "platform/switch_profile.h"
 #include "platform/platform.h"
 #include "plat_sdl.h"
@@ -24,6 +27,64 @@
 #include "race_game.h"
 #include "race_hud.h"
 #include "race_run.h"
+static int lab_fps_on, lab_fps_overlay;
+static uint64_t lab_fps_last;
+static uint64_t lab_fps_times[20000];
+static int lab_fps_n, lab_fps_at;
+static void lab_fps_tick(void)
+{
+    uint64_t now = plat_time_ns();
+    if (lab_fps_on && lab_fps_last) {
+        lab_fps_times[lab_fps_at] = now - lab_fps_last;
+        lab_fps_at = (lab_fps_at + 1) % 20000;
+        if (lab_fps_n < 20000)
+            lab_fps_n++;
+    }
+    lab_fps_last = now;
+}
+static int cmp_u64(const void *a, const void *b)
+{
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+static void lab_fps_report(void)
+{
+    if (!lab_fps_on || lab_fps_n <= 0)
+        return;
+    qsort(lab_fps_times, (size_t)lab_fps_n, sizeof lab_fps_times[0], cmp_u64);
+    uint64_t p50 = lab_fps_times[(int)(lab_fps_n * .50)],
+             p95 = lab_fps_times[(int)(lab_fps_n * .95)],
+             p99 = lab_fps_times[(int)(lab_fps_n * .99)],
+             mx = lab_fps_times[lab_fps_n - 1];
+    fprintf(stderr, "fps: p50=%.3f p95=%.3f p99=%.3f max=%.3f frames=%d\n",
+            (double)p50 / 1e6, (double)p95 / 1e6, (double)p99 / 1e6, (double)mx / 1e6,
+            lab_fps_n);
+}
+static void lab_crash(int sig)
+{
+    char path[1200];
+    const char *root = getenv("XDG_DATA_HOME");
+    if (!root || !*root)
+        root = getenv("HOME");
+    if (!root)
+        root = "/tmp";
+    snprintf(path, sizeof path, "%s/moon-crash-%d-%ld.txt", root, (int)getpid(),
+             (long)time(NULL));
+    FILE *f = fopen(path, "w");
+    if (!f)
+        _exit(128 + sig);
+    fprintf(f, "signal=%d frame=unknown mode=unknown\n", sig);
+    gt4_lab_ring_dump(f);
+    fflush(f);
+    void *bt[32];
+    int n = backtrace(bt, 32);
+    fprintf(f, "backtrace:\n");
+    fflush(f);
+    backtrace_symbols_fd(bt, n, fileno(f));
+    fclose(f);
+    _exit(128 + sig);
+}
+
 #include "car.h"
 #include "boot_notice.h"
 #include "loading_screen.h"
@@ -3313,6 +3374,7 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
     app_update_begin(1); /* the popup the loop below draws exists only because of this */
 #endif
     for (int i = 0; frames == 0 || i < frames; i++) {
+        lab_fps_tick();
         app_music_tick();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -4132,6 +4194,13 @@ static int studio_run(showroom *cars, gt4_vol *vol, const char *code, const char
                                     : mods_open  ? studio_mods_help(mods_row)
                                                  : NULL;
             dock_draw(&dock, dock_sel, dock.mouse ? mouse_seen : 1);
+            if (lab_fps_overlay && lab_fps_n) {
+                static const uint8_t white[4] = {255, 255, 255, 220};
+                char line[64];
+                uint64_t last = lab_fps_times[(lab_fps_at + 19999) % 20000];
+                snprintf(line, sizeof line, "%.1f ms", (double)last / 1e6);
+                dock_text(&dock, line, 8, 8, .6f, 0, white);
+            }
             {
                 int st = app_update_state();
                 char ver[32] = "";
@@ -4565,6 +4634,9 @@ static int lab_key_named(const char *name)
 
 int main(int argc, char **argv)
 {
+    signal(SIGSEGV, lab_crash);
+    signal(SIGABRT, lab_crash);
+    signal(SIGILL, lab_crash);
     studio_argv = argv;
 #ifdef __ANDROID__
     moon_android_init();
@@ -4891,6 +4963,57 @@ int main(int argc, char **argv)
             engine_redline_arg = (int)n;
             gt4_race_run_engine_request(engine_swap_arg, engine_scale_arg, engine_redline_arg);
             continue;
+        }
+        if (!strcmp(argv[i], "--lab-list")) {
+            printf("tests: ai craft phantom engine chime replay\n");
+            printf("camera: --ai-lab --ai-lab-all <mode> --ai-lab-hero <mode> --ai-lab-watch <car> --cam-top <h>\n");
+            printf("engine: --engine-swap <n> --engine-scale <m> --engine-redline <rpm>\n");
+            printf("traces: MOON_AI_LAB_TRACE MOON_CRAFT_LOG MOON_PHANTOM_POS_TRACE MOON_PHANTOM_SEE "
+                   "MOON_ENGINE_TRACE MOON_ENGINE_ACCEL_TRACE MOON_LAP_CHIME_TRACE\n");
+            printf("lab tools: --lab-watch <car|all> --lab-watch-hz <n> --lab-watch-csv <file> "
+                   "--lab-fps --lab-fps-overlay --lab-crash-test\n");
+            return 0;
+        }
+        if (!strcmp(argv[i], "--lab-watch")) {
+            int car = -1;
+            if (++i >= argc)
+                return 2;
+            if (strcmp(argv[i], "all"))
+                car = atoi(argv[i]);
+            int hz = 10;
+            const char *csv = NULL;
+            while (i + 1 < argc && !strncmp(argv[i + 1], "--lab-watch-", 12)) {
+                if (!strcmp(argv[i + 1], "--lab-watch-hz") && i + 2 < argc)
+                    hz = atoi(argv[i += 2]);
+                else if (!strcmp(argv[i + 1], "--lab-watch-csv") && i + 2 < argc)
+                    csv = argv[i += 2];
+                else
+                    break;
+            }
+            gt4_lab_watch_config(car, hz, csv);
+            continue;
+        }
+        if (!strcmp(argv[i], "--lab-fps")) {
+            lab_fps_on = 1;
+            atexit(lab_fps_report);
+            continue;
+        }
+        if (!strcmp(argv[i], "--lab-fps-overlay")) {
+            lab_fps_on = 1;
+            lab_fps_overlay = 1;
+            atexit(lab_fps_report);
+            continue;
+        }
+        if (!strcmp(argv[i], "--lab-crash-test")) {
+            gt4_lab_ring_add("lab crash test: deliberate SIGSEGV");
+            raise(SIGSEGV);
+            continue;
+        }
+        if (!strcmp(argv[i], "--lab-seek")) {
+            fprintf(stderr,
+                    "lab seek: wall: replay_command tape has no frame state; race_game.c:1052 reads "
+                    "the tape forward and there is no saved seek index. No new format invented.\n");
+            return 2;
         }
         if (!strcmp(argv[i], "--ai-lab")) {
             race_preview = race_drive = 1;
