@@ -15,6 +15,7 @@
 #include "platform/platform.h"
 #include "plat_sdl.h"
 #include "video_gl.h"
+#include "frame_profile.h"
 #include "gl.h"
 #ifdef MOON_PC_VULKAN
 #include "vk_render.h"
@@ -112,6 +113,26 @@ static int cpu_stage_timing;
 static uint64_t cpu_stage_wait_ns, cpu_stage_present_ns;
 uint64_t video_frame_wait_ns(void) { return cpu_stage_wait_ns; }
 uint64_t video_frame_present_ns(void) { return cpu_stage_present_ns; }
+/* MOON_CPU_PROFILE render-stage sub-timers (see frame_profile.h). */
+static int moon_fp_on;
+static uint64_t moon_fp_ns[MOON_FP_COUNT];
+void moon_frame_profile_set_enabled(int on)
+{
+    moon_fp_on = on != 0;
+    if (!moon_fp_on)
+        moon_frame_profile_reset();
+}
+int moon_frame_profile_is_on(void) { return moon_fp_on; }
+void moon_frame_profile_add(int stage, uint64_t ns)
+{
+    if (moon_fp_on && ns && stage >= 0 && stage < MOON_FP_COUNT)
+        moon_fp_ns[stage] += ns;
+}
+uint64_t moon_frame_profile_get(int stage)
+{
+    return stage >= 0 && stage < MOON_FP_COUNT ? moon_fp_ns[stage] : 0;
+}
+void moon_frame_profile_reset(void) { memset(moon_fp_ns, 0, sizeof moon_fp_ns); }
 void video_set_bench_finish(int on) { bench_finish = on != 0; }
 uint64_t video_bench_finish_ns(void) { return bench_finish_ns; }
 void video_bench_reset(void) { bench_finish_ns = 0; }
@@ -561,6 +582,7 @@ void video_flush2d(void)
     uint64_t bucket_start = profile_frames ? plat_time_ns() : 0;
     if (!nbatch)
         return;
+    uint64_t fp_start = moon_frame_profile_is_on() ? plat_time_ns() : 0;
     SWP_PUSH(SWP_GL);
     glUseProgram(program2d);
     glUniform2f(u_view2d, view_w + 2 * side_margin, view_h);
@@ -615,6 +637,8 @@ void video_flush2d(void)
     moon_vk_gpu_mark("ui_end");
     if (bucket_start)
         video_profile_bucket(VIDEO_BUCKET_UI, plat_time_ns() - bucket_start);
+    if (fp_start)
+        moon_frame_profile_add(MOON_FP_HUD, plat_time_ns() - fp_start);
 }
 
 void video_license_image(const plat_texture *t, float x, float y, float w, float h,

@@ -3,6 +3,7 @@
    No OpenGL context, driver calls or CPU framebuffer are involved. */
 #include "vk_internal.hpp"
 #include "vk_render.h"
+#include "frame_profile.h"
 #include <cstdio>
 #include <cmath>
 
@@ -570,7 +571,12 @@ static void APIENTRY vkglPixelStorei(GLenum name, GLint value)
 }
 static void APIENTRY vkglFinish()
 {
+    uint64_t start = moon_frame_profile_is_on() ? SDL_GetPerformanceCounter() : 0;
     context().flush();
+    if (start)
+        moon_frame_profile_add(MOON_FP_SUBMIT, (SDL_GetPerformanceCounter() - start) *
+                                                  1000000000ull /
+                                                  SDL_GetPerformanceFrequency());
 }
 static GLenum APIENTRY vkglGetError()
 {

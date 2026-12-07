@@ -2,6 +2,7 @@
 #include "vk_internal.hpp"
 #include "vk_render.h"
 #include "vk_surface.h"
+#include "frame_profile.h"
 #include <SDL_vulkan.h>
 #include <cstdio>
 #include <cstdlib>
@@ -277,8 +278,11 @@ void Context::reset_submission()
     if (pending) {
         uint64_t start = SDL_GetPerformanceCounter();
         check(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "frame fence");
-        statistics.fence_wait_ns += (SDL_GetPerformanceCounter() - start) *
-                                   1000000000ull / SDL_GetPerformanceFrequency();
+        uint64_t waited = (SDL_GetPerformanceCounter() - start) * 1000000000ull /
+                          SDL_GetPerformanceFrequency();
+        statistics.fence_wait_ns += waited;
+        if (moon_frame_profile_is_on())
+            moon_frame_profile_add(MOON_FP_FENCEWAIT, waited);
     }
     if (pending && timing_written && queries) {
         uint64_t values[2];
@@ -892,8 +896,13 @@ void Context::present()
     Image *source = color(0);
     if (!source)
         return;
-    if (split_present)
+    if (split_present) {
+        uint64_t submit_start = SDL_GetPerformanceCounter();
         flush();
+        moon_frame_profile_add(MOON_FP_SUBMIT, (SDL_GetPerformanceCounter() - submit_start) *
+                                                   1000000000ull /
+                                                   SDL_GetPerformanceFrequency());
+    }
     /* Record the present blit into the spare while the frame just flushed
        renders; only the older submission is waited on before it is reused. */
     if (defer_submission && pending) {
@@ -905,6 +914,9 @@ void Context::present()
     VkResult result =
         vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
     uint64_t acq_end = SDL_GetPerformanceCounter();
+    if (moon_frame_profile_is_on())
+        moon_frame_profile_add(MOON_FP_ACQUIRE, (acq_end - acq_begin) * 1000000000ull /
+                                                    SDL_GetPerformanceFrequency());
     if (result == VK_ERROR_SURFACE_LOST_KHR) {
         surface_lost = true;
         recreate_surface();
@@ -919,7 +931,10 @@ void Context::present()
     else
         rebuild_swapchain = true;
     /* Retain render commands until presentation is ready. Order the screen
-       writes before the blit without a render-to-present fence round trip. */
+       writes before the blit without a render-to-present fence round trip.
+       A separate pre-present flush (glFinish/split present) is counted as
+       submit; the fused path's single vkQueueSubmit is counted as blit. */
+    uint64_t fp_blit_start = moon_frame_profile_is_on() ? SDL_GetPerformanceCounter() : 0;
     barrier();
     VkImageMemoryBarrier image_barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     image_barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -967,6 +982,10 @@ void Context::present()
     statistics.submissions++;
     pending = true;
     recording = false;
+    if (fp_blit_start)
+        moon_frame_profile_add(MOON_FP_BLIT, (SDL_GetPerformanceCounter() - fp_blit_start) *
+                                                  1000000000ull /
+                                                  SDL_GetPerformanceFrequency());
     VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     info.waitSemaphoreCount = 1;
     info.pWaitSemaphores = &present_ready[index];

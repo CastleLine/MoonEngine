@@ -153,6 +153,7 @@ static void lab_crash(int sig)
 #include "career_event.h"
 #include "career_license_disc.h"
 #include "video_gl.h"
+#include "frame_profile.h"
 #include "dev_overlay.h"
 #include "rtext.h"
 #include "font.h"
@@ -208,6 +209,25 @@ static void moon_cpu_profile_report(void)
             (double)moon_cpu_stage_ns[MOON_CPU_WAIT] / 1e6 / n,
             (double)moon_cpu_stage_ns[MOON_CPU_OTHER] / 1e6 / n,
             (double)moon_cpu_stage_ns[MOON_CPU_TOTAL] / 1e6 / n);
+    {
+        uint64_t begin = moon_frame_profile_get(MOON_FP_BEGIN);
+        uint64_t draw = moon_frame_profile_get(MOON_FP_DRAW);
+        uint64_t submit = moon_frame_profile_get(MOON_FP_SUBMIT);
+        uint64_t fencewait = moon_frame_profile_get(MOON_FP_FENCEWAIT);
+        uint64_t acquire = moon_frame_profile_get(MOON_FP_ACQUIRE);
+        uint64_t blit = moon_frame_profile_get(MOON_FP_BLIT);
+        uint64_t hud = moon_frame_profile_get(MOON_FP_HUD);
+        uint64_t known = begin + draw + submit + fencewait + acquire + blit + hud;
+        uint64_t render = moon_cpu_stage_ns[MOON_CPU_RENDER];
+        uint64_t other = render > known ? render - known : 0;
+        fprintf(stderr,
+                "loop2: begin=%.3f draw=%.3f submit=%.3f fencewait=%.3f acquire=%.3f "
+                "blit=%.3f hud=%.3f other=%.3f\n",
+                (double)begin / 1e6 / n, (double)draw / 1e6 / n, (double)submit / 1e6 / n,
+                (double)fencewait / 1e6 / n, (double)acquire / 1e6 / n,
+                (double)blit / 1e6 / n, (double)hud / 1e6 / n, (double)other / 1e6 / n);
+    }
+    moon_frame_profile_reset();
     memset(moon_cpu_stage_ns, 0, sizeof moon_cpu_stage_ns);
     moon_cpu_profile_frames = 0;
 }
@@ -6072,11 +6092,15 @@ int main(int argc, char **argv)
     {
         const char *cpuprof = getenv("MOON_CPU_PROFILE");
         moon_cpu_profile_on = cpuprof && *cpuprof && strcmp(cpuprof, "0") != 0;
+        moon_frame_profile_set_enabled(moon_cpu_profile_on);
     }
     while (!plat_should_quit()) {
         uint64_t cpu_frame_t0 = 0, cpu_draw_t0 = 0, cpu_render_ns = 0;
         uint64_t cpu_input_ns = 0, cpu_audio_ns = 0, cpu_wait_ns = 0, cpu_present_ns = 0;
         uint64_t cpu_update_before = 0;
+        uint64_t cpu_fence_begin0 = 0, cpu_hud_begin0 = 0;
+        uint64_t cpu_fence_draw0 = 0, cpu_hud_draw0 = 0;
+        uint64_t cpu_draw_region_ns = 0, cpu_draw_fence_ns = 0, cpu_draw_hud_ns = 0;
         if (moon_cpu_profile_on) {
             cpu_frame_t0 = plat_time_ns();
             cpu_update_before = moon_cpu_update_ns_total;
@@ -7877,6 +7901,8 @@ int main(int argc, char **argv)
             pregrid_clock = 0;
         uint64_t bench_frame_start = bench_started ? plat_time_ns() : 0;
         uint64_t cpu_begin_t0 = moon_cpu_profile_on ? plat_time_ns() : 0;
+        cpu_fence_begin0 = cpu_begin_t0 ? moon_frame_profile_get(MOON_FP_FENCEWAIT) : 0;
+        cpu_hud_begin0 = cpu_begin_t0 ? moon_frame_profile_get(MOON_FP_HUD) : 0;
         int cpu_begin_ran = 0;
         {
             const char *sk = getenv("MOON_STUDIO_SKIP");
@@ -7889,7 +7915,17 @@ int main(int argc, char **argv)
             uint64_t cpu_begin_end = plat_time_ns();
             cpu_wait_ns = cpu_begin_ran ? video_frame_wait_ns() : 0;
             cpu_render_ns += (cpu_begin_end - cpu_begin_t0) - cpu_wait_ns;
+            {
+                uint64_t begin_ns = (cpu_begin_end - cpu_begin_t0) - cpu_wait_ns;
+                uint64_t fence = moon_frame_profile_get(MOON_FP_FENCEWAIT) - cpu_fence_begin0;
+                uint64_t hud = moon_frame_profile_get(MOON_FP_HUD) - cpu_hud_begin0;
+                uint64_t adjust = fence + hud;
+                moon_frame_profile_add(MOON_FP_BEGIN,
+                                       begin_ns > adjust ? begin_ns - adjust : 0);
+            }
             cpu_draw_t0 = cpu_begin_end;
+            cpu_fence_draw0 = moon_frame_profile_get(MOON_FP_FENCEWAIT);
+            cpu_hud_draw0 = moon_frame_profile_get(MOON_FP_HUD);
         }
         SWP_PUSH(SWP_SCENE);
         int car_ready = 1;
@@ -8253,6 +8289,11 @@ int main(int argc, char **argv)
         SWP_POP();
         uint64_t bench_gpu_before = bench_started ? video_bench_finish_ns() : 0;
         uint64_t cpu_end_t0 = moon_cpu_profile_on ? plat_time_ns() : 0;
+        if (cpu_end_t0 && cpu_draw_t0) {
+            cpu_draw_region_ns = cpu_end_t0 - cpu_draw_t0;
+            cpu_draw_fence_ns = moon_frame_profile_get(MOON_FP_FENCEWAIT) - cpu_fence_draw0;
+            cpu_draw_hud_ns = moon_frame_profile_get(MOON_FP_HUD) - cpu_hud_draw0;
+        }
         int cpu_end_ran = 0;
         {
             const char *sk = getenv("MOON_STUDIO_SKIP");
@@ -8426,6 +8467,10 @@ int main(int argc, char **argv)
             uint64_t cpu_now = plat_time_ns();
             uint64_t update_ns = moon_cpu_update_ns_total - cpu_update_before;
             uint64_t render_ns = cpu_render_ns > update_ns ? cpu_render_ns - update_ns : 0;
+            uint64_t draw_adjust = update_ns + cpu_draw_fence_ns + cpu_draw_hud_ns;
+            moon_frame_profile_add(MOON_FP_DRAW, cpu_draw_region_ns > draw_adjust
+                                                   ? cpu_draw_region_ns - draw_adjust
+                                                   : 0);
             uint64_t total_ns = cpu_now - cpu_frame_t0;
             uint64_t known = cpu_input_ns + cpu_audio_ns + update_ns + render_ns +
                              cpu_present_ns + cpu_wait_ns;
