@@ -141,7 +141,13 @@ typedef struct {
 
 typedef struct gt4_race_run gt4_race_run;
 
-/* Build the awareness table for this frame. Lab only. Returns n. */
+/* Per-frame craft step: awareness -> decision -> intent/defend/abort. */
+void gt4_race_run_ai_craft(gt4_race_run *r);
+int gt4_race_run_ai_mode(const gt4_race_run *r, int id);
+int gt4_race_run_ai_all_active(const gt4_race_run *r);
+int gt4_race_run_ai_all_difficulty(const gt4_race_run *r);
+int gt4_race_run_ai_hero_difficulty(const gt4_race_run *r);
+/* Build the awareness table for this frame. Returns n. */
 int gt4_race_run_ai_aware(struct gt4_race_run *r, gt4_ai_awareness *out, int aggression);
 /* Look-ahead distance and the line point ahead, scaled with speed. */
 float gt4_race_run_ai_look_ahead(const struct gt4_race_run *r, const gt4_ai_car *c);

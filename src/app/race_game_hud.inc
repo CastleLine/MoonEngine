@@ -1453,7 +1453,7 @@ static void draw_ai_lab(race_game *g, double dt)
             g->lab_contact_frames++;
         if (g->lab_act_on)
             lab_act_from_aware(g);
-        lab_ai_plans(g);
+        /* Behaviour lives in src/core/physics/ai_race_craft.c; the HUD only traces. */
         if (getenv("MOON_AI_LAB_TRACE")) {
             static const gt4_race_run *swap_run;
             static int swap_prev[MOON_MAX_CARS];

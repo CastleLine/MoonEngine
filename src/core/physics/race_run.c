@@ -1447,12 +1447,27 @@ int gt4_race_run_ai_difficulty(const gt4_race_run *r)
     return r ? r->ai_difficulty : 0;
 }
 
+int gt4_race_run_ai_all_active(const gt4_race_run *r)
+{
+    return r ? r->ai_all_active : 0;
+}
+
+int gt4_race_run_ai_all_difficulty(const gt4_race_run *r)
+{
+    return r ? r->ai_all_difficulty : 0;
+}
+
+int gt4_race_run_ai_hero_difficulty(const gt4_race_run *r)
+{
+    return r ? r->ai_hero_difficulty : 0;
+}
+
 /* One car's profile with the given mode. The field's caller skips slot 0 of
    the official conductor; --ai-lab-hero calls it for slot 0 only. Writes only
    when a value actually differs. */
 static void ai_diff_car(gt4_race_run *r, int id, uint32_t car, int mode)
 {
-    static const float pace[5] = {1.f, .90f, .95f, 1.f, 1.05f};
+    static const float pace[5] = {1.f, 1.f, 1.f, 1.f, 1.f};
     uint32_t sess = GT4_U32(car + CAR_SESSION);
     int player = (int)GT4_U8(car + CAR_PLAYER);
     uint32_t prof = sess ? GT4_U32(sess + 0x10024u + (uint32_t)player * 4u) : 0;
@@ -3533,6 +3548,7 @@ int gt4_race_run_frame(gt4_race_run *r)
         if (GT4_U8(c0 + CAR_FIELD_DRIVING_CONTROL_MODE) != mode)
             GT4_U8(c0 + CAR_FIELD_DRIVING_CONTROL_MODE) = mode;
     }
+    gt4_race_run_ai_craft(r);
     if (r->cars == 2 && GT4_U32(r->cond + CONDUCTOR_FIELD_SESSION_VTABLE) == TT_VT) {
         /* the Time Trial: the ghost's controller around the caller's */
         r->outer = gt4_phys_pad;

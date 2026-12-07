@@ -1453,3 +1453,29 @@ field.
 Hero-vs-field (hero ruthless, field hard, 240 s): hero swaps 0; hero laps
 68.64 / 65.04 / 64.39; field 64.44–66.18; contact 0. Vanilla unchanged
 64.50–66.43; A/B 0 pixels / 0 lab lines.
+
+## D.14 Behaviour ladder (2026-12-07)
+
+The craft layer moved to `src/core/physics/ai_race_craft.c`, called before the
+cars step. `race_game_hud.inc` no longer runs a behaviour planner; its
+`lab_ai_plans` is dead and the HUD only computes awareness for drawing/trace.
+Pace is 1.00 for every mode; `--ai-lab-pace` is a manual lab knob only.
+
+Mask: EASY awareness+LET_LAPPED_BY; MEDIUM OVERTAKE single-corner; HARD +
+two-corner plan + ABORT/room + 4 s pass cooldown; RUTHLESS + DEFEND/far vision
+80 m/1.5 m floor/6 s abort cooldown.
+
+Normal races, 3 laps, Tsukuba, `MOON_AI_CRAFT_TRACE=1`:
+
+| mode | decisions (c/f/o/d/a/let) | commits | passes | defends | aborts | contact |
+|---|---|---|---|---|---|---|
+| vanilla | zero craft lines | 0 | 0 | 0 | 0 | 0 |
+| easy | 31301/8011/31374/0/18/1301 | 0 | 0 | 0 | 0 | 0 |
+| medium | 28935/9040/24687/9288/55/0 | 25 | 5 | 0 | 20 | 0 |
+| hard | 38198/8503/19416/5765/123/0 | 21 | 6 | 0 | 19 | 0 |
+| ruthless | 37032/7479/21069/6351/74/0 | 21 | 5 | 23 | 16 | 0 |
+
+Overtakes medium 25 > easy 0; defends ruthless 23 > hard 0; aborts hard 19 <
+medium 20. The hard > medium abort/plan wall fails: the abort counter also
+counts intent loss, not only the room/ABORT feature. Normal runner has no
+hero final-position log. Vanilla A/B 0/0; contact 0 everywhere.
