@@ -176,6 +176,41 @@ static void app_jukebox_attach(menu *m);
 static int app_jukebox_pcm(menu *m, int allowed);
 static void app_jukebox_leave(void);
 static int app_jukebox_fixture(menu *m);
+
+/* MOON_CPU_PROFILE=1: per-frame stage timing for the game loop. Off by
+   default; when off no clocks are read and no output is produced. */
+enum {
+    MOON_CPU_INPUT = 0,
+    MOON_CPU_AUDIO,
+    MOON_CPU_UPDATE,
+    MOON_CPU_RENDER,
+    MOON_CPU_PRESENT,
+    MOON_CPU_WAIT,
+    MOON_CPU_OTHER,
+    MOON_CPU_TOTAL,
+    MOON_CPU_STAGE_COUNT
+};
+static int moon_cpu_profile_on;
+static uint64_t moon_cpu_stage_ns[MOON_CPU_STAGE_COUNT];
+static unsigned moon_cpu_profile_frames;
+static uint64_t moon_cpu_update_ns_total;
+static void moon_cpu_profile_report(void)
+{
+    double n = moon_cpu_profile_frames ? (double)moon_cpu_profile_frames : 1.0;
+    fprintf(stderr,
+            "loop: input=%.3f audio=%.3f update=%.3f render=%.3f present=%.3f wait=%.3f "
+            "other=%.3f total=%.3f\n",
+            (double)moon_cpu_stage_ns[MOON_CPU_INPUT] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_AUDIO] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_UPDATE] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_RENDER] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_PRESENT] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_WAIT] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_OTHER] / 1e6 / n,
+            (double)moon_cpu_stage_ns[MOON_CPU_TOTAL] / 1e6 / n);
+    memset(moon_cpu_stage_ns, 0, sizeof moon_cpu_stage_ns);
+    moon_cpu_profile_frames = 0;
+}
 #include "custom_modes.inc"
 #include "main_support.inc"
 static int bench_freeze;
@@ -6034,8 +6069,24 @@ int main(int argc, char **argv)
                                .shot = shot,
                                .exit_code = &exit_code};
     app_music_ensure(0);
+    {
+        const char *cpuprof = getenv("MOON_CPU_PROFILE");
+        moon_cpu_profile_on = cpuprof && *cpuprof && strcmp(cpuprof, "0") != 0;
+    }
     while (!plat_should_quit()) {
-        app_music_tick();
+        uint64_t cpu_frame_t0 = 0, cpu_draw_t0 = 0, cpu_render_ns = 0;
+        uint64_t cpu_input_ns = 0, cpu_audio_ns = 0, cpu_wait_ns = 0, cpu_present_ns = 0;
+        uint64_t cpu_update_before = 0;
+        if (moon_cpu_profile_on) {
+            cpu_frame_t0 = plat_time_ns();
+            cpu_update_before = moon_cpu_update_ns_total;
+        }
+        {
+            uint64_t audio_start = moon_cpu_profile_on ? plat_time_ns() : 0;
+            app_music_tick();
+            if (audio_start)
+                cpu_audio_ns += plat_time_ns() - audio_start;
+        }
         plat_key_event ev;
         if (!handle_race_retry_and_replay_return(&race_flow))
             goto done;
@@ -6642,6 +6693,8 @@ int main(int argc, char **argv)
             }
         }
         video_profile_bucket(VIDEO_BUCKET_EVENTS, plat_time_ns() - event_start);
+        if (moon_cpu_profile_on)
+            cpu_input_ns += plat_time_ns() - event_start;
         if (mn && menu_take_quit(mn))
             goto done;
         /* The driving options' OK (doGame -> finish, single race / time
@@ -7777,6 +7830,7 @@ int main(int argc, char **argv)
         menu_audio_state.allowed = !notice_active && !race_active && driving != 2 &&
                                    !race_quick_project(proj) && !app_strike_state.active;
         update_present_midi(mn);
+        uint64_t cpu_audio2_start = moon_cpu_profile_on ? plat_time_ns() : 0;
         if (app_jukebox_pcm(mn, wants_pcm)) {
             pregrid_audio_update(pregrid_music, NULL, 0, 0);
         } else {
@@ -7791,6 +7845,8 @@ int main(int argc, char **argv)
         pregrid_audio_pause(pregrid_music, menu_pcm_paused(mn));
         menu_pcm_state(mn, wants_pcm && pregrid_audio_playing(pregrid_music));
         }
+        if (cpu_audio2_start)
+            cpu_audio_ns += plat_time_ns() - cpu_audio2_start;
         /* ResultLicense/ResultArcade advance per VBlank (003DF978 +B0),
            including failure colour decay. The mission shares this clock. */
         video_set_menu_pacing(
@@ -7820,10 +7876,20 @@ int main(int argc, char **argv)
         if (!presentation_pregrid)
             pregrid_clock = 0;
         uint64_t bench_frame_start = bench_started ? plat_time_ns() : 0;
+        uint64_t cpu_begin_t0 = moon_cpu_profile_on ? plat_time_ns() : 0;
+        int cpu_begin_ran = 0;
         {
             const char *sk = getenv("MOON_STUDIO_SKIP");
-            if (!(sk && strstr(sk, "frame")))
+            if (!(sk && strstr(sk, "frame"))) {
                 plat_video_begin_frame();
+                cpu_begin_ran = 1;
+            }
+        }
+        if (cpu_begin_t0) {
+            uint64_t cpu_begin_end = plat_time_ns();
+            cpu_wait_ns = cpu_begin_ran ? video_frame_wait_ns() : 0;
+            cpu_render_ns += (cpu_begin_end - cpu_begin_t0) - cpu_wait_ns;
+            cpu_draw_t0 = cpu_begin_end;
         }
         SWP_PUSH(SWP_SCENE);
         int car_ready = 1;
@@ -8186,10 +8252,21 @@ int main(int argc, char **argv)
         SWP_READY(car_ready && !loading_screen_active() && !race_loading);
         SWP_POP();
         uint64_t bench_gpu_before = bench_started ? video_bench_finish_ns() : 0;
+        uint64_t cpu_end_t0 = moon_cpu_profile_on ? plat_time_ns() : 0;
+        int cpu_end_ran = 0;
         {
             const char *sk = getenv("MOON_STUDIO_SKIP");
-            if (!(sk && strstr(sk, "frame")))
+            if (!(sk && strstr(sk, "frame"))) {
                 plat_video_end_frame();
+                cpu_end_ran = 1;
+            }
+        }
+        if (cpu_end_t0) {
+            uint64_t cpu_end_stop = plat_time_ns();
+            if (cpu_draw_t0)
+                cpu_render_ns += cpu_end_t0 - cpu_draw_t0;
+            cpu_present_ns = cpu_end_ran ? video_frame_present_ns() : 0;
+            cpu_render_ns += (cpu_end_stop - cpu_end_t0) - cpu_present_ns;
         }
         if (bench_started && bench_frame_start && bench_frames > 0) {
             bench_frame_index++;
@@ -8344,6 +8421,24 @@ int main(int argc, char **argv)
                             p ? ui_root_name(p, root) : "?");
             last_root = root;
             last_proj = proj;
+        }
+        if (moon_cpu_profile_on) {
+            uint64_t cpu_now = plat_time_ns();
+            uint64_t update_ns = moon_cpu_update_ns_total - cpu_update_before;
+            uint64_t render_ns = cpu_render_ns > update_ns ? cpu_render_ns - update_ns : 0;
+            uint64_t total_ns = cpu_now - cpu_frame_t0;
+            uint64_t known = cpu_input_ns + cpu_audio_ns + update_ns + render_ns +
+                             cpu_present_ns + cpu_wait_ns;
+            moon_cpu_stage_ns[MOON_CPU_INPUT] += cpu_input_ns;
+            moon_cpu_stage_ns[MOON_CPU_AUDIO] += cpu_audio_ns;
+            moon_cpu_stage_ns[MOON_CPU_UPDATE] += update_ns;
+            moon_cpu_stage_ns[MOON_CPU_RENDER] += render_ns;
+            moon_cpu_stage_ns[MOON_CPU_PRESENT] += cpu_present_ns;
+            moon_cpu_stage_ns[MOON_CPU_WAIT] += cpu_wait_ns;
+            moon_cpu_stage_ns[MOON_CPU_OTHER] += total_ns > known ? total_ns - known : 0;
+            moon_cpu_stage_ns[MOON_CPU_TOTAL] += total_ns;
+            if (++moon_cpu_profile_frames >= 60)
+                moon_cpu_profile_report();
         }
     }
 done:

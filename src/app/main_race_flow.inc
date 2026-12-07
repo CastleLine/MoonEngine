@@ -343,8 +343,12 @@ static int update_and_draw_race(app_race_flow *flow, double elapsed, int *car_re
             menu_option_number((*flow->mn), rp ? "replay_se_volume_raw" : "race_se_volume_raw",
                                120));
     }
-    if (!bench_freeze)
+    if (!bench_freeze) {
+        uint64_t cpu_update_start = moon_cpu_profile_on ? plat_time_ns() : 0;
         race_game_update(flow->game, elapsed);
+        if (cpu_update_start)
+            moon_cpu_update_ns_total += plat_time_ns() - cpu_update_start;
+    }
     (*car_ready) = race_game_draw(flow->game);
     if ((*flow->theater) == 2)
         (*flow->attract_seconds) += elapsed; /* 00434590 +0x10: 90-second demo budget. */

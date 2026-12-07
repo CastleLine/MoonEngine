@@ -35,6 +35,10 @@ void video_set_bench_finish(int on);
 uint64_t video_bench_finish_ns(void);
 void video_bench_reset(void);
 uint64_t video_frame_work_ns(void);
+/* MOON_CPU_PROFILE: the frame limiter sleep and the present call from the
+   last begin/end frame, so the loop can report them as separate stages. */
+uint64_t video_frame_wait_ns(void);
+uint64_t video_frame_present_ns(void);
 /* Bound frontend rendering to its native 60 Hz; race timing is separate. */
 void video_set_menu_pacing(int enabled);
 /* Frames whose pacing deadline had already passed when they began (the debug

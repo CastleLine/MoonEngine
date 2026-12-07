@@ -107,6 +107,11 @@ static int bench_finish;
 static uint64_t bench_finish_ns;
 static uint64_t frame_work_start, frame_work_ns;
 uint64_t video_frame_work_ns(void) { return frame_work_ns; }
+/* MOON_CPU_PROFILE: last frame's frame-limiter sleep and present call. */
+static int cpu_stage_timing;
+static uint64_t cpu_stage_wait_ns, cpu_stage_present_ns;
+uint64_t video_frame_wait_ns(void) { return cpu_stage_wait_ns; }
+uint64_t video_frame_present_ns(void) { return cpu_stage_present_ns; }
 void video_set_bench_finish(int on) { bench_finish = on != 0; }
 uint64_t video_bench_finish_ns(void) { return bench_finish_ns; }
 void video_bench_reset(void) { bench_finish_ns = 0; }
@@ -505,6 +510,10 @@ int plat_video_init(const plat_video_desc *d)
         fprintf(stderr, "%s: reversed float depth\n", api);
     }
     profile_frames = getenv("MOON_VIDEO_PROFILE") != NULL;
+    {
+        const char *cpuprof = getenv("MOON_CPU_PROFILE");
+        cpu_stage_timing = cpuprof && *cpuprof && strcmp(cpuprof, "0") != 0;
+    }
 #ifdef __SWITCH__
     /* The passive benchmark must never force GPU completion. */
     profile_frames = 0;
@@ -809,6 +818,7 @@ void plat_video_begin_frame(void)
     uint64_t deadline = moon_frame_deadline(&frame_pacer, now, rate);
     if (now > deadline)
         frame_late_count++; /* started behind: the last frame/gap overran the rate */
+    uint64_t cpu_wait_start = cpu_stage_timing ? plat_time_ns() : 0;
     while (now < deadline) {
         uint64_t remaining = deadline - now;
         uint64_t sleep_start = plat_time_ns();
@@ -820,6 +830,7 @@ void plat_video_begin_frame(void)
         profile_sleep_ns += plat_time_ns() - sleep_start;
         now = plat_time_ns();
     }
+    cpu_stage_wait_ns = cpu_wait_start ? plat_time_ns() - cpu_wait_start : 0;
     frame_work_start = plat_time_ns();
     if (profile_frames) {
         profile_start = frame_work_start;
@@ -924,6 +935,7 @@ void plat_video_end_frame(void)
     /* Offline export consumes the FBO itself. An optional sparse preview
        avoids background-window swap throttling while preserving every
        exported frame. Ordinary gameplay always presents every frame. */
+    uint64_t cpu_present_start = cpu_stage_timing ? plat_time_ns() : 0;
     if (!video_export_fixed_step() || !getenv("MOON_CAPTURE_SPARSE_PREVIEW") ||
         capture_frame % 60 == 0)
     {
@@ -934,6 +946,17 @@ void plat_video_end_frame(void)
 #endif
             SWP_VOID(SWP_SWAP, SDL_GL_SwapWindow(window));
     }
+    if (cpu_present_start) {
+#ifdef MOON_PC_VULKAN
+        /* Vulkan: present is the vkQueuePresentKHR call; the flush and submit
+           that precede it are render submission and stay in the render stage. */
+        if (moon_vk_render_active())
+            cpu_stage_present_ns = moon_vk_render_statistics().last_present_ns;
+        else
+#endif
+            cpu_stage_present_ns = plat_time_ns() - cpu_present_start;
+    } else
+        cpu_stage_present_ns = 0;
     frame_presented = 1;
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     SWP_FRAME(fb_w, fb_h);
