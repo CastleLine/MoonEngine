@@ -57,11 +57,42 @@ GPU 3D 23.5 % avg with 85–96 % spikes. Neither unit saturates — the frame is
 
 ## Open work
 
-1. Remove the per-frame fence wait: submit, keep the buffer in flight, wait only when the
-   buffer is reused (double buffering). Expected to recover most of the ~22 ms.
-2. After that, re-measure: at 800x450 the GPU is 16.8 ms, so 60 fps needs the stall gone.
+1. ~~Remove the per-frame fence wait~~ — landed `4059934` on `perf/one-pass-one-blit`.
+   `flush()` submits and returns; `begin()` waits only when a buffer is re-used; `present()`
+   reuses the existing spare and waits on the older submission. `read()` and arena-overflow
+   keep waiting (they touch the submitted buffer). `MOON_VK_NO_DEFER=1` restores the old
+   immediate-wait path for A/B.
+   Chef's gate on Cortex: build 0, `bench: frames=300` clean, capture frame non-black,
+   deterministic fixture byte-identical with and without the flag, 6/6 `vulkan_*` ctests.
+   **Not measured on Cortex** (llvmpipe, 148 ms/frame): the actual win needs Shiro.
+2. Re-measure on Shiro: same command, `MOON_VK_NO_DEFER=1` vs default.
 3. Only then look at fill cost (per-pixel shader work, overdraw) — with the same ledger rule:
    measure, record, decide.
+
+## A/B result — fence deferral (Shiro, 600 frames, preset=Performance, 1600x900)
+
+| path | median | GPU | note |
+|---|---|---|---|
+| `MOON_VK_NO_DEFER=1` (old) | 38.06 ms | 31.2 ms | clean exit, no errors |
+| default (deferred) | 40.06 ms | 31.7 ms | clean exit, no errors |
+
+**Verdict: no win, hypothesis rejected.** The 22 ms stall I chased was mostly the old
+preset, not the fence: at preset=Performance the frame is 38 ms with 31.2 ms of GPU — the
+frame is GPU-bound on the scene pass. The deferral is correct and pixel-identical, so it
+stays on this branch, but it is not the fix and must not be presented as one.
+
+Side finding worth keeping: preset=Classic still renders modern shading (video_settings.c
+treats only "Performance" as non-enhanced), which is why Classic measured 48.6 ms and
+Performance 38 ms on the same scene.
+
+## Next: the scene's per-pixel cost
+
+The scene pass is ~31 ms for 1.44 MP ≈ 21 ms/MP on the UHD 620. To reach 60 fps it must
+fall under 16.7 ms, i.e. roughly half. Measure before touching shaders:
+1. Resolution sweep under preset=Performance (1600x900 / 1200x675 / 800x450) to confirm the
+   cost is still purely fill-bound now that the preset is honest.
+2. Overdraw estimate for the scene pass (how many full-screen-equivalents we fill).
+Only then pick: cheaper fragment work, overdraw cuts, or a real resolution-scaling default.
 
 ## Rule for every entry
 
