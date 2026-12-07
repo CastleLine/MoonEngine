@@ -148,6 +148,14 @@ ultimate racing sim"* — is registered there: the logger, the race engineer, an
 - **Honest limits:** awaits a *running* race (G4) and a live audio path; the trigger must be the game's
   real lap event, never a reimplementation of lap detection (a fake trigger that fires on the wrong
   frame is exactly the kind of plausible lie Law 2 forbids).
+- **SHIPPED 2026-12-07:** the `kind == 0xd` lap popup (`race_game.c timing_events`) calls
+  `lap_chime_play()` after `race_hud_lap_time`. One cached sample from
+  `custom/lapchime.wav`, converted to 48 kHz stereo s16 and scaled −6 dB; a 600 ms
+  two-tone synth fallback logs `lap chime: file=missing synth=1`. One voice: the
+  previous handle is stopped before the new one. Toggle **Sound → Lap Chime**
+  (`audio.lap_chime`, Off by default) on the same page as Custom Music/Jukebox.
+  Two player laps produced exactly two `lap chime:` trace lines; OFF produced zero.
+  The AI Difficulty row is gone from Tweaks.
 - **DONE WHEN:** a driven lap completes and a cue is audible, with the trigger site named (function +
   address) and the cue synthesised on our side — plus a documented path for the captain to supply his
   own sample.
@@ -267,6 +275,25 @@ ultimate racing sim"* — is registered there: the logger, the race engineer, an
   engine, the swap can be undone, and the save survives — with the engine-parameter path named (structure +
   the call sites found), not hand-waved.
 - **STATUS:** ⬜ post-playability. Needs `G10` first. Registry entry only — do not dispatch.
+
+### 🆕 G6.5a — **THE SHOP WITH THE BOYS** *(our tuner lives inside GT Auto, 2026-12-07)*
+- **The captain, verbatim:** *"once we fully make those things. We can add a custom menu to gt autos. I love those
+  boys and their silly animations. Id prefer them over those static tuning stores ... the gt auto boys are iconic
+  and U KNOW THAT."*
+- **The idea:** when engine swap + full engine modification ship, they must NOT live in a new static tuning
+  screen factory. They get a **fifth service tile in GT Auto**, opened inside the GT Auto room so the mechanics
+  do their idle/walk/wipe animations and the camera does its own move while the captain builds a cursed car.
+- **Where it plugs in:** GT Auto is the game's own scene (`GTAutoRoot` in `src/core/ui.c:1848`; the four services are
+  Wash / Oil / ... with their own motion tapes and cameras). Our tile opens OUR screen; the scene, camera and
+  mechanic motion stay the game's.
+- **The fence (same law as the licence-fail screen):** duplicate what we need into our own file
+  (`custom_gtauto.c`), never branch inside the vanilla GT Auto path. Proof required: the shared GT Auto files show
+  only new symbols, vanilla GT Auto behaves byte-identically with the feature off.
+- **Price tag (the captain's own design, same message):** *"U wanna build a 1 million torque machine? Sure but its
+  gonna cost u."* The tuner charges credits scaled by how far the build goes past the factory engine, and the swap
+  is recorded so it can be undone.
+- **Blocked on:** G6.5 slice 2 (the tuner data model + credit debit), which is blocked on slice 1 (the measured
+  transplant). Do not start the UI before a swap actually drives.
 
 ### ⬜ G6.6 — **THE PIT WALL** *(tune the car without leaving the track, 2026-09-30)*
 - **The captain, 2026-09-30:** *"would also love an option for u to tune a car mid practice race. that way u can test

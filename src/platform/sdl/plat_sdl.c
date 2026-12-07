@@ -489,7 +489,7 @@ uint64_t plat_audio_music_position(void)
     Uint64 into = (SDL_GetPerformanceCounter() - stamp) * 48000 / SDL_GetPerformanceFrequency();
     return (uint64_t)(unsigned)start + (into < (Uint64)frames ? into : (Uint64)frames);
 }
-int plat_audio_play(const int16_t *pcm, size_t frames, int rate, int channels)
+int plat_audio_play_handle(const int16_t *pcm, size_t frames, int rate, int channels)
 {
     if (!pcm || !frames || frames > 48000 * 30 || rate != 48000 || channels != 2)
         return 0;
@@ -518,7 +518,21 @@ int plat_audio_play(const int16_t *pcm, size_t frames, int rate, int channels)
     free(old);
     if (slot < 0)
         free(copy);
-    return slot >= 0;
+    return slot + 1;
+}
+
+int plat_audio_play(const int16_t *pcm, size_t frames, int rate, int channels)
+{
+    return plat_audio_play_handle(pcm, frames, rate, channels) > 0;
+}
+
+void plat_audio_stop(int handle)
+{
+    if (!audio_device || handle <= 0 || handle > 16)
+        return;
+    SDL_LockAudioDevice(audio_device);
+    voices[handle - 1].pos = voices[handle - 1].frames;
+    SDL_UnlockAudioDevice(audio_device);
 }
 void plat_audio_shutdown(void)
 {

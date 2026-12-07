@@ -105,6 +105,8 @@ int video_settings_assist_line(void);
 /* The AI difficulty the next race starts with: 0 vanilla, 1 easy, 2 medium,
    3 hard. Set and persist from the lab's number keys. */
 int video_settings_ai_difficulty(void);
+/* audio.lap_chime, off by default. */
+int video_settings_lap_chime(void);
 void video_settings_set_ai_difficulty(int mode);
 /* The one experimental warning both settings pages use. */
 int video_settings_field_size_warning(int field_size);

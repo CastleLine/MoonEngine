@@ -130,6 +130,9 @@ uint64_t plat_audio_music_position(void);
 void plat_audio_shutdown(void);
 /* Copies interleaved PCM for asynchronous mixed playback. Returns 1 on success. */
 int plat_audio_play(const int16_t *pcm, size_t frames, int rate, int channels);
+/* Handle form for a single owned voice: >0 on success, 0 on failure. */
+int plat_audio_play_handle(const int16_t *pcm, size_t frames, int rate, int channels);
+void plat_audio_stop(int handle);
 
 /* ---- input ---- */
 #define PLAT_MAX_AXES 8

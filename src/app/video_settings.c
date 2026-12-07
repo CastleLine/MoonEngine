@@ -487,7 +487,7 @@ enum {
     VS_SKIP_INTRO,
     VS_ASSIST_LINE,
     VS_PHANTOM_OPPONENTS,
-    VS_AI_DIFFICULTY,
+    VS_LAP_CHIME,
     VS_FIELD_SIZE,
     VS_PREVIEW_MODE,
     VS_COUNT
@@ -622,7 +622,7 @@ static const video_setting_info vs_info_values[VS_COUNT] = {
     {"Tweaks","Skip Intro","Skip the GT splash and the opening movie; boot straight to the main menu.",2,vs_off_on},
     {"Tweaks","Assist Line","Racing line with braking zones on every track and race.",2,vs_off_on},
     {"Tweaks","Phantom Opponents","Off is the original six-car race. On adds extra cars in a second conductor; they can win.",2,vs_off_on},
-    {"Tweaks","AI Difficulty","Vanilla is GT4's own AI. Easy/Medium/Hard/Ruthless scale five measured driver-profile fields and add awareness, passing and defence; no physics or car is changed.",5,vs_ai_difficulty},
+    {"Sound","Lap Chime","A two-tone chime when your lap time appears. Off by default; stops any playing chime immediately.",2,vs_off_on},
     {"Tweaks","Field Size","Total cars when Phantom Opponents is on, including the player's six-car conductor.",0,NULL},
     {"Interface","Preview Mode","Before & After compares two clips. Benchmark shows the live scene and current FPS.",2,vs_preview_mode},
 };
@@ -797,8 +797,8 @@ int video_setting_get(const video_settings *s, int i)
     case VS_ASSIST_LINE: return v->assist_line;
     case VS_PREVIEW_MODE: return v->preview_mode != 0;
     case VS_PHANTOM_OPPONENTS: return v->phantom_opponents != 0;
-    case VS_AI_DIFFICULTY:
-        return v->ai_difficulty >= 0 && v->ai_difficulty < 4 ? v->ai_difficulty : 0;
+    case VS_LAP_CHIME:
+        return moon_options_int(&s->store, "audio.lap_chime", 0, 0, 1);
     case VS_FIELD_SIZE: {
         int n = v->field_size - MOON_CONDUCTOR_CARS;
         if (n < 0)
@@ -856,7 +856,7 @@ void video_setting_set(video_settings *s, int i, int value)
     case VS_SKIP_INTRO: v->skip_intro=value!=0; break;
     case VS_ASSIST_LINE: v->assist_line=value!=0; break;
     case VS_PHANTOM_OPPONENTS: v->phantom_opponents=value!=0; break;
-    case VS_AI_DIFFICULTY: v->ai_difficulty = value >= 0 && value < 5 ? value : 0; break;
+    case VS_LAP_CHIME: moon_options_set(&s->store, "audio.lap_chime", value ? "1" : "0"); break;
     case VS_FIELD_SIZE: v->field_size=MOON_CONDUCTOR_CARS + value; break;
     case VS_DISCORD: v->discord_presence=value!=0; break;
     case VS_SAVE_TOOLS: v->save_tools=value; break;
@@ -1120,7 +1120,7 @@ static void read_draft(video_settings *s)
     v->skip_intro = s->choices[52]->focus_index;
     v->assist_line = s->choices[53]->focus_index;
     v->phantom_opponents = s->choices[tweak_row_index(VS_PHANTOM_OPPONENTS)]->focus_index;
-    v->ai_difficulty = s->choices[tweak_row_index(VS_AI_DIFFICULTY)]->focus_index;
+
     v->field_size = MOON_CONDUCTOR_CARS + s->choices[tweak_row_index(VS_FIELD_SIZE)]->focus_index;
 #endif
     v->compact_cars = s->choices[16]->focus_index;
@@ -1910,8 +1910,7 @@ static int enter(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *ar
     s->choices[52]->focus_index = s->current.skip_intro;
     s->choices[53]->focus_index = s->current.assist_line;
     s->choices[tweak_row_index(VS_PHANTOM_OPPONENTS)]->focus_index = s->current.phantom_opponents;
-    s->choices[tweak_row_index(VS_AI_DIFFICULTY)]->focus_index =
-        video_setting_get(s, VS_AI_DIFFICULTY);
+
     s->choices[tweak_row_index(VS_FIELD_SIZE)]->focus_index = video_setting_get(s, VS_FIELD_SIZE);
 #endif
     s->choices[7]->focus_index = s->current.desktop;
@@ -2559,6 +2558,12 @@ int video_settings_assist_line(void)
 int video_settings_ai_difficulty(void)
 {
     return 0; /* retired picker: one internal mode; sight is always on */
+}
+
+int video_settings_lap_chime(void)
+{
+    return settings_active ? moon_options_int(&settings_active->store, "audio.lap_chime", 0, 0, 1)
+                           : 0;
 }
 void video_settings_set_ai_difficulty(int mode)
 {

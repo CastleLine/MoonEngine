@@ -219,6 +219,9 @@ struct race_game {
     gt4_vol *vol; /* the display's assets */
     race_hud *hud;
     race_audio *audio;
+    int16_t *lap_chime_pcm;
+    int lap_chime_frames, lap_chime_loaded, lap_chime_src, lap_chime_handle;
+
     gt4_license_motion *pit_motion[MOON_CONDUCTOR_CARS];
     gt4_pit_crew pit_crew[MOON_CONDUCTOR_CARS];
     license_scene *pit_scene;
@@ -1467,6 +1470,8 @@ void race_game_close(race_game *g)
         free(g->tape);
         free(g->tape_2p);
     }
+    free(g->lap_chime_pcm);
+    g->lap_chime_pcm = NULL;
     if (playing == g)
         playing = NULL;
     if (!g)
@@ -3624,6 +3629,99 @@ static int icon_at_rank(race_game *g, int rank)
    car of that rank, car+0x5B3), with that car's icon unless it is a
    ghost (func_00366678). Only the events posted this step (count still
    2: func_003B75D8 ages them each frame) */
+static int lap_chime_missing_once;
+
+static int lap_chime_load(race_game *g)
+{
+    char *root;
+    char path[1200];
+    SDL_AudioSpec spec;
+    Uint8 *wav = NULL;
+    Uint32 len = 0;
+    if (!g)
+        return 0;
+    if (g->lap_chime_loaded)
+        return g->lap_chime_frames > 0;
+    g->lap_chime_loaded = 1;
+    root = moon_pref_path();
+    if (!root)
+        return 0;
+    snprintf(path, sizeof path, "%scustom/lapchime.wav", root);
+    if (SDL_LoadWAV(path, &spec, &wav, &len)) {
+        SDL_AudioCVT cvt;
+        if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_S16SYS, 2,
+                              48000) >= 0) {
+            cvt.len = (int)len;
+            cvt.buf = malloc((size_t)len * (size_t)cvt.len_mult);
+            if (cvt.buf) {
+                memcpy(cvt.buf, wav, len);
+                if (SDL_ConvertAudio(&cvt) == 0 && cvt.len_cvt >= 4) {
+                    int frames = cvt.len_cvt / 4;
+                    g->lap_chime_pcm = malloc((size_t)frames * 4);
+                    if (g->lap_chime_pcm) {
+                        const int16_t *src = (const int16_t *)cvt.buf;
+                        for (int i = 0; i < frames * 2; i++)
+                            g->lap_chime_pcm[i] = (int16_t)((int)src[i] * 501 / 1000);
+                        g->lap_chime_frames = frames;
+                        g->lap_chime_src = 1;
+                    }
+                }
+                free(cvt.buf);
+            }
+        }
+        SDL_FreeWAV(wav);
+    }
+    if (!g->lap_chime_frames) {
+        const int rate = 48000, frames = rate * 600 / 1000;
+        g->lap_chime_pcm = malloc((size_t)frames * 4);
+        if (!g->lap_chime_pcm) {
+            free(root);
+            return 0;
+        }
+        for (int i = 0; i < frames; i++) {
+            float t = (float)i / (float)rate;
+            float env = (1.f - expf(-t / .02f)) * expf(-t / .22f);
+            float tone = .70f * sinf(6.2831853f * 1046.5f * t) +
+                         .50f * sinf(6.2831853f * 1568.0f * (t > .22f ? t - .22f : 0.f));
+            if (t < .22f)
+                tone = .70f * sinf(6.2831853f * 1046.5f * t);
+            float v = tone * env * .28f * 32767.f;
+            if (v > 32767.f) v = 32767.f;
+            if (v < -32768.f) v = -32768.f;
+            g->lap_chime_pcm[i * 2] = g->lap_chime_pcm[i * 2 + 1] = (int16_t)v;
+        }
+        g->lap_chime_frames = frames;
+        g->lap_chime_src = 2;
+        if (!lap_chime_missing_once) {
+            lap_chime_missing_once = 1;
+            fprintf(stderr, "lap chime: file=missing synth=1\n");
+        }
+    }
+    free(root);
+    return g->lap_chime_frames > 0;
+}
+
+static void lap_chime_play(race_game *g, uint32_t ms)
+{
+    int lap;
+    if (!g || !g->run || !video_settings_lap_chime())
+        return;
+    if (g->lap_chime_handle > 0) {
+        plat_audio_stop(g->lap_chime_handle);
+        g->lap_chime_handle = 0;
+    }
+    if (!lap_chime_load(g))
+        return;
+    g->lap_chime_handle = plat_audio_play_handle(g->lap_chime_pcm, (size_t)g->lap_chime_frames,
+                                                 48000, 2);
+    lap = (int)(int16_t)GT4_U16(gt4_race_run_car(g->run, 0) + CAR_POSITION +
+                                CAR_BLOCK_LAP_COUNT);
+    if (getenv("MOON_LAP_CHIME_TRACE"))
+        fprintf(stderr, "lap chime: lap=%d t=%d:%02d.%03d src=%s\n", lap,
+                (int)(ms / 60000u), (int)((ms / 1000u) % 60u), (int)(ms % 1000u),
+                g->lap_chime_src == 1 ? "file" : "synth");
+}
+
 static void timing_events(race_game *g)
 {
     uint32_t race, q;
@@ -3689,8 +3787,10 @@ static void timing_events(race_game *g)
             }
             if (kind == 0xe)
                 race_hud_section_time(g->hud, (int)((v >> 4) & 15) + 1, ms);
-            else
+            else {
                 race_hud_lap_time(g->hud, ms);
+                lap_chime_play(g, ms);
+            }
         } else if (kind == 0x11) {
             int32_t t = (int32_t)v >> 6;
             if ((uint32_t)t + 0x1fffffeu > 0x3fffffcu)
