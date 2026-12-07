@@ -548,6 +548,9 @@ VkDescriptorSet Context::draw_descriptors(const Program &p)
     }
     vkUpdateDescriptorSets(device, sampler_count + 1, writes.data(), 0, nullptr);
     statistics.descriptor_updates++;
+    /* Contents of a bound set changed: never trust the cached bind. */
+    if (emitted.descriptor_valid && emitted.descriptor_set == set)
+        emitted.descriptor_valid = false;
     if (!uncached_descriptors) {
         draw_sets.emplace(key, set);
         last_set = set;
@@ -760,9 +763,20 @@ void Context::draw(GLenum topology, int first, int count)
         clip = {{x0, y0}, {(uint32_t)std::max(0, x1 - x0), (uint32_t)std::max(0, y1 - y0)}};
     }
     uint32_t dynamic_offset = (uint32_t)offset;
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 1,
-                            &dynamic_offset);
-    statistics.vk_bind_descriptors++;
+    /* Skip a bind that would re-issue exactly the set, layout and dynamic
+       offset already bound to this bind point. Command-buffer state never
+       survives begin()/reset, and emitted is cleared there. */
+    if (repeat_commands || no_bind_cache || !emitted.descriptor_valid ||
+        emitted.descriptor_set != set || emitted.descriptor_layout != p.layout ||
+        emitted.descriptor_offset != dynamic_offset) {
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 1,
+                                &dynamic_offset);
+        statistics.vk_bind_descriptors++;
+        emitted.descriptor_set = set;
+        emitted.descriptor_layout = p.layout;
+        emitted.descriptor_offset = dynamic_offset;
+        emitted.descriptor_valid = true;
+    }
     unsigned binding_count = 0;
     for (unsigned i = 0; i < 16; i++)
         if (p.inputs[i])

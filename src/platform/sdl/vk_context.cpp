@@ -1085,6 +1085,7 @@ extern "C" int moon_vk_render_open(SDL_Window *window)
     c.transient_framebuffers = getenv("MOON_VK_TRANSIENT_TARGETS") != nullptr;
     c.split_present = getenv("MOON_VK_SPLIT_PRESENT") != nullptr;
     c.uncached_descriptors = getenv("MOON_VK_UNCACHED_DESCRIPTORS") != nullptr;
+    c.no_bind_cache = getenv("MOON_VK_NO_BINDCACHE") != nullptr;
     c.low_latency = getenv("MOON_VK_LOW_LATENCY") != nullptr;
     c.defer_submission = getenv("MOON_VK_NO_DEFER") == nullptr;
     c.repeat_commands = getenv("MOON_VK_REPEAT_COMMANDS") != nullptr;

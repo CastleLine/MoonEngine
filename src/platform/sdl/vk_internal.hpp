@@ -110,6 +110,13 @@ struct DrawCommands {
     std::array<VkDeviceSize, 16> offsets{};
     unsigned bindings = 0;
     bool dynamic_valid = false;
+    /* Descriptor set currently bound to the graphics bind point, with its
+       dynamic offset. Cleared with the rest of the emitted state whenever a
+       command buffer begins. */
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
+    VkPipelineLayout descriptor_layout = VK_NULL_HANDLE;
+    uint32_t descriptor_offset = 0;
+    bool descriptor_valid = false;
 };
 struct Context {
     ~Context();
@@ -154,6 +161,8 @@ struct Context {
     bool surface_lost = false, surface_error_reported = false;
     bool stream_geometry = false, uncached_descriptors = false, split_present = false,
          transient_framebuffers = false;
+    /* MOON_VK_NO_BINDCACHE: re-issue every descriptor bind for A/B. */
+    bool no_bind_cache = false;
     std::map<std::array<uint64_t, 17>, VkDescriptorSet> draw_sets;
     bool repeat_commands = false, profile_draws = false;
     int draw_source = 0;
