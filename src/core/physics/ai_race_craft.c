@@ -122,6 +122,9 @@ void gt4_race_run_ai_craft(gt4_race_run *r)
         if (c->ahead_id != s->last_see && c->ahead_id >= 0) {
             s->last_see = c->ahead_id;
             ev(frame, id, "SEE", "target", c->gap, side, mode);
+            if (getenv("MOON_AI_LAB_TRACE"))
+                fprintf(stderr, "ai see: car=%d n=%d first=%d gap=%.1f\n", id, n,
+                        c->ahead_id, (double)c->gap);
         }
         if (s->intent && pos > 0 && s->last_pos > 0 && pos < s->last_pos) {
             ev(frame, id, "PASS_DONE", "pass", c->gap, side, mode);
