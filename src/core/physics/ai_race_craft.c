@@ -1,7 +1,5 @@
 /* Per-frame AI craft: awareness -> decision -> intent/defend/abort writes.
-   The HUD no longer drives any of this; it only draws. Feature mask per mode:
-   EASY awareness+LET_LAPPED_BY, MEDIUM OVERTAKE, HARD 2-corner plan+ABORT,
-   RUTHLESS +DEFEND/far vision/tighter floor. */
+   The JSONL event log is the only evidence; no hand counters. */
 #include "car.h"
 #include "race_run.h"
 #include "fields_car.h"
@@ -13,13 +11,12 @@
 typedef struct {
     int intent, target, plan_section, corners;
     int defend, threat, defend_lane, defend_base, defend_section;
-    int last_pos, last_dec, hold_until;
+    int last_pos, last_dec, last_see, hold_until, abort_last;
 } craft_car;
 static craft_car craft[MOON_MAX_CARS];
 static const gt4_race_run *craft_run;
-static unsigned craft_count[5][6];
-static unsigned craft_commits[5], craft_passes[5], craft_defends[5], craft_aborts[5];
-static unsigned craft_contact[5];
+static FILE *craft_log;
+static int craft_contact_seen;
 
 int gt4_race_run_ai_mode(const gt4_race_run *r, int id)
 {
@@ -41,40 +38,69 @@ static const char *dec_name(int d)
     case GT4_AI_DEFEND: return "defend";
     case GT4_AI_ABORT: return "abort";
     case GT4_AI_LET_LAPPED_BY: return "let";
-    default: return "?";
+    default: return "unknown";
     }
+}
+
+static int why_code(const char *w)
+{
+    if (!w) return 0;
+    if (!strcmp(w, "room")) return 1;
+    if (!strcmp(w, "plan_lost")) return 2;
+    if (!strcmp(w, "cooldown")) return 3;
+    if (!strcmp(w, "contact")) return 4;
+    if (!strcmp(w, "pace")) return 5;
+    if (!strcmp(w, "window")) return 6;
+    return 7;
+}
+
+static void ev(unsigned frame, int car, const char *event, const char *why, float gap,
+               float clear, int mode)
+{
+    if (!craft_log)
+        return;
+    fprintf(craft_log,
+            "{\"frame\":%u,\"car\":%d,\"event\":\"%s\",\"why\":\"%s\",\"gap\":%.2f,"
+            "\"clear\":%.2f,\"mode\":%d}\n",
+            frame, car, event, why, (double)gap, (double)clear, mode);
 }
 
 void gt4_race_run_ai_craft(gt4_race_run *r)
 {
     gt4_ai_awareness a;
+    const char *log_path;
     if (!r)
         return;
-    if (gt4_race_run_ai_difficulty(r) <= 0 && !gt4_race_run_ai_all_active(r) && gt4_race_run_ai_hero_difficulty(r) <= 0)
+    if (gt4_race_run_ai_difficulty(r) <= 0 && !gt4_race_run_ai_all_active(r) &&
+        gt4_race_run_ai_hero_difficulty(r) <= 0)
         return;
+    log_path = getenv("MOON_CRAFT_LOG");
     if (craft_run != r) {
+        if (craft_log)
+            fclose(craft_log);
+        craft_log = NULL;
         craft_run = r;
+        craft_contact_seen = 0;
         memset(craft, 0, sizeof craft);
-        memset(craft_count, 0, sizeof craft_count);
-        memset(craft_commits, 0, sizeof craft_commits);
-        memset(craft_passes, 0, sizeof craft_passes);
-        memset(craft_defends, 0, sizeof craft_defends);
-        memset(craft_aborts, 0, sizeof craft_aborts);
-        memset(craft_contact, 0, sizeof craft_contact);
+        if (log_path && *log_path)
+            craft_log = fopen(log_path, "w");
     }
-    int field_mode = gt4_race_run_ai_all_active(r) ? gt4_race_run_ai_all_difficulty(r) : gt4_race_run_ai_difficulty(r);
+    int field_mode = gt4_race_run_ai_all_active(r) ? gt4_race_run_ai_all_difficulty(r)
+                                                   : gt4_race_run_ai_difficulty(r);
     int aggr = field_mode > 0 ? field_mode - 1 : 0;
     int n = gt4_race_run_ai_aware(r, &a, aggr);
     unsigned frame = gt4_race_run_frames(r);
     if (!n)
         return;
-    if (a.contact)
-        craft_contact[field_mode]++;
+    if (a.contact && !craft_contact_seen)
+        ev(frame, -1, "CONTACT", "contact", 0.f, 0.f, field_mode);
+    craft_contact_seen = a.contact;
     for (int i = 0; i < n; i++) {
         gt4_ai_car *c = &a.car[i];
         craft_car *s;
         uint32_t car;
         int id, mode, pos, sec;
+        float side;
         if (!c->present)
             continue;
         id = c->id;
@@ -85,112 +111,101 @@ void gt4_race_run_ai_craft(gt4_race_run *r)
         if (mode <= 0)
             continue;
         if (id == 0 && !gt4_race_run_ai_lab_drive(r))
-            continue; /* the normal player's car is not an AI rung */
+            continue;
         s = &craft[id];
         pos = (int)GT4_U8(car + CAR_FIELD_POSITION);
         sec = (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1d);
-        craft_count[mode][c->decision < 6 ? c->decision : 0]++;
+        side = fmaxf(c->clear_l, c->clear_r);
         if (c->decision != s->last_dec) {
             s->last_dec = c->decision;
-            if (getenv("MOON_AI_CRAFT_TRACE"))
-                fprintf(stderr, "craft: car=%d dec=%s gap=%.1f clear=%.1f why=%s\n", id,
-                        dec_name(c->decision), (double)c->gap,
-                        (double)fmaxf(c->clear_l, c->clear_r),
-                        c->decision == GT4_AI_OVERTAKE ? "pace-room" : "decision");
+            ev(frame, id, "DECISION", dec_name(c->decision), c->gap, side, mode);
+        }
+        if (c->ahead_id != s->last_see && c->ahead_id >= 0) {
+            s->last_see = c->ahead_id;
+            ev(frame, id, "SEE", "target", c->gap, side, mode);
         }
         if (s->intent && pos > 0 && s->last_pos > 0 && pos < s->last_pos) {
-            craft_passes[mode]++;
+            ev(frame, id, "PASS_DONE", "pass", c->gap, side, mode);
             s->hold_until = (int)frame + 240;
             gt4_race_run_ai_intent_clear(r, id);
             s->intent = 0;
         }
-        if (s->intent && (a.contact || frame > (unsigned)s->hold_until + 600u ||
-                          c->ahead_id != s->target)) {
+        if (s->intent && (a.contact || c->ahead_id != s->target ||
+                          frame > (unsigned)s->hold_until + 600u)) {
+            ev(frame, id, "ABORT", a.contact ? "contact" : "plan_lost", c->gap, side, mode);
             gt4_race_run_ai_intent_clear(r, id);
             gt4_ai_abort_pass(car);
             s->intent = 0;
             s->hold_until = (int)frame + (mode >= 4 ? 360 : 240);
-            craft_aborts[mode]++;
-            if (getenv("MOON_AI_CRAFT_TRACE"))
-                fprintf(stderr, "craft abort: car=%d reason=%s\n", id,
-                        a.contact ? "contact" : "target");
         }
-        if (s->intent) {
-            if (sec != s->plan_section) {
-                s->plan_section = sec;
-                if (--s->corners <= 0) {
-                    gt4_race_run_ai_intent_clear(r, id);
-                    gt4_ai_abort_pass(car);
-                    s->intent = 0;
-                    s->hold_until = (int)frame + (mode >= 4 ? 360 : 240);
-                    craft_aborts[mode]++;
-                }
+        if (s->intent && sec != s->plan_section) {
+            s->plan_section = sec;
+            if (--s->corners <= 0) {
+                ev(frame, id, "ABORT", "plan_lost", c->gap, side, mode);
+                gt4_race_run_ai_intent_clear(r, id);
+                gt4_ai_abort_pass(car);
+                s->intent = 0;
+                s->hold_until = (int)frame + (mode >= 4 ? 360 : 240);
             }
-        } else if (frame >= (unsigned)(s->hold_until)) {
+        }
+        if (!s->intent && c->decision == GT4_AI_OVERTAKE && c->ahead_id >= 0 &&
+            c->ahead_id < n) {
             float catch_t = c->closing > .1f ? c->gap / c->closing : 99.f;
             float floor_clear = mode >= 4 ? 1.5f : 1.2f;
-            float side = fmaxf(c->clear_l, c->clear_r);
-            if (mode == 1) {
-                /* EASY acts only on LET_LAPPED_BY; no writes. */
-            } else if (c->decision == GT4_AI_OVERTAKE && c->ahead_id >= 0 &&
-                       c->ahead_id < n && catch_t < 2.5f && side >= floor_clear &&
-                       (mode < 3 || side >= floor_clear + 1.5f)) {
+            const char *why = NULL;
+            if (frame < (unsigned)s->hold_until)
+                why = "cooldown";
+            else if (catch_t >= 2.5f)
+                why = "pace";
+            else if (c->gap > 60.f)
+                why = "window";
+            else if (side < floor_clear + (mode >= 3 ? 1.5f : 0.f))
+                why = "room";
+            if (why) {
+                int code = why_code(why);
+                if (code != s->abort_last) {
+                    ev(frame, id, "ABORT", why, c->gap, side, mode);
+                    s->abort_last = code;
+                }
+            } else {
+                s->abort_last = 0;
                 uint32_t tc = a.car[c->ahead_id].car;
                 int rival = tc ? (int)GT4_U8(tc + CAR_PLAYER) : 0;
                 gt4_race_run_ai_intent(r, id, rival);
+                ev(frame, id, "COMMIT", "intent", c->gap, side, mode);
+                s->abort_last = 0;
                 s->intent = 1;
                 s->target = c->ahead_id;
                 s->plan_section = sec;
                 s->corners = mode >= 3 ? 2 : 1;
                 s->hold_until = (int)frame + 240;
-                craft_commits[mode]++;
-                if (getenv("MOON_AI_CRAFT_TRACE"))
-                    fprintf(stderr, "craft intent: car=%d rival=%d gap=%.1f mode=%d\n", id,
-                            rival, (double)c->gap, mode);
-            } else if (mode >= 3 && c->decision == GT4_AI_ABORT) {
-                gt4_ai_abort_pass(car);
-                s->hold_until = (int)frame + (mode >= 4 ? 360 : 240);
-                craft_aborts[mode]++;
-                if (getenv("MOON_AI_CRAFT_TRACE"))
-                    fprintf(stderr, "craft abort: car=%d reason=room\n", id);
             }
-            if (mode >= 4 && c->behind_id >= 0 && c->behind_gap < 80.f &&
-                c->behind_closing > .1f && c->behind_gap / c->behind_closing < 1.2f) {
-                int kind = (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1f);
-                int cur = (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c);
-                int inside = kind == 1 ? 1 : kind == 2 ? 2 : (cur == 1 ? 1 : 2);
-                if (!s->defend) {
-                    s->defend = 1;
-                    s->threat = c->behind_id;
-                    s->defend_lane = inside;
-                    s->defend_base = cur;
-                    s->defend_section = sec;
-                    gt4_race_run_ai_defend(r, id, inside);
-                    craft_defends[mode]++;
-                    if (getenv("MOON_AI_CRAFT_TRACE"))
-                        fprintf(stderr, "craft defend: car=%d threat=%d state=cover\n", id,
-                                c->behind_id);
-                }
+        } else if (mode >= 3 && !s->intent && c->decision == GT4_AI_ABORT) {
+            ev(frame, id, "ABORT", "room", c->gap, side, mode);
+            gt4_ai_abort_pass(car);
+            s->hold_until = (int)frame + (mode >= 4 ? 360 : 240);
+        }
+        if (mode >= 4 && !s->intent && c->behind_id >= 0 && c->behind_gap < 80.f &&
+            c->behind_closing > .1f && c->behind_gap / c->behind_closing < 1.2f) {
+            int kind = (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1f);
+            int cur = (int)GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x1c);
+            int inside = kind == 1 ? 1 : kind == 2 ? 2 : (cur == 1 ? 1 : 2);
+            if (!s->defend) {
+                ev(frame, id, "DEFEND_ON", "cover", c->behind_gap, side, mode);
+                s->defend = 1;
+                s->threat = c->behind_id;
+                s->defend_lane = inside;
+                s->defend_base = cur;
+                s->defend_section = sec;
+                gt4_race_run_ai_defend(r, id, inside);
             }
         }
-        if (s->defend) {
-            if (a.contact || c->behind_id != s->threat || c->behind_gap > 40.f ||
-                sec != s->defend_section) {
-                gt4_race_run_ai_defend_release(r, id, s->defend_base);
-                s->defend = 0;
-                if (getenv("MOON_AI_CRAFT_TRACE"))
-                    fprintf(stderr, "craft defend: car=%d state=release\n", id);
-            }
+        if (s->defend && (a.contact || c->behind_id != s->threat || c->behind_gap > 40.f ||
+                          sec != s->defend_section)) {
+            ev(frame, id, "DEFEND_OFF", "release", c->behind_gap, side, mode);
+            gt4_race_run_ai_defend_release(r, id, s->defend_base);
+            s->defend = 0;
         }
         s->last_pos = pos;
-    }
-    if (frame && frame % 3600u == 0u) {
-        int m = field_mode;
-        fprintf(stderr,
-                "craft report mode=%d dec[%u,%u,%u,%u,%u,%u] commits=%u passes=%u defends=%u "
-                "aborts=%u contact=%u\n",
-                m, craft_count[m][0], craft_count[m][1], craft_count[m][2], craft_count[m][3],
-                craft_count[m][4], craft_count[m][5], craft_commits[m], craft_passes[m],
-                craft_defends[m], craft_aborts[m], craft_contact[m]);
     }
 }

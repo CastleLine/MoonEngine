@@ -1479,3 +1479,23 @@ Overtakes medium 25 > easy 0; defends ruthless 23 > hard 0; aborts hard 19 <
 medium 20. The hard > medium abort/plan wall fails: the abort counter also
 counts intent loss, not only the room/ABORT feature. Normal runner has no
 hero final-position log. Vanilla A/B 0/0; contact 0 everywhere.
+
+## D.15 Craft JSONL event log (2026-12-07)
+
+Hand counters removed. `ai_race_craft.c` writes one JSONL line per event when
+`MOON_CRAFT_LOG` is set: DECISION, SEE, COMMIT, PASS_DONE, ABORT,
+DEFEND_ON/OFF, CONTACT; `why` is room|plan_lost|cooldown|contact|pace|window.
+`tools/moon_trace.py` filters the log; no engine count remains.
+
+Normal races, Tsukuba, one-make R34, 3 laps:
+
+| mode | aborts | room | pace | cooldown | plan_lost | contact | abort→COMMIT ≤2 s | commits | passes |
+|---|---|---|---|---|---|---|---|---|---|
+| medium | 67 | 0 | 23 | 22 | 22 | 0 | 2 | 23 | 1 |
+| hard | 54 | 0 | 19 | 19 | 16 | 0 | 2 | 22 | 6 |
+
+The old abort anomaly was hand-counter intent loss, not the room gate: room is
+0 in both. The difference is medium's extra pace/cooldown/plan_lost refusals
+and fewer passes. The required `why=room` hard > medium monotonicity has an
+empty subset; no threshold change is justified by the log. Stop at this wall.
+Vanilla: no log file when unset, zero craft lines; A/B 0 pixels.
