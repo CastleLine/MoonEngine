@@ -71,9 +71,8 @@ void gt4_race_run_ai_craft(gt4_race_run *r)
     const char *log_path;
     if (!r)
         return;
-    if (gt4_race_run_ai_difficulty(r) <= 0 && !gt4_race_run_ai_all_active(r) &&
-        gt4_race_run_ai_hero_difficulty(r) <= 0)
-        return;
+    if (!gt4_race_run_ai_lab_drive(r))
+        return; /* decisions are lab-only; normal races get sight only */
     log_path = getenv("MOON_CRAFT_LOG");
     if (craft_run != r) {
         if (craft_log)

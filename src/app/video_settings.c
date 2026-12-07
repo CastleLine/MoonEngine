@@ -234,15 +234,6 @@ void video_settings_init(video_settings *s, int persist, const char *config_file
         }
         s->current.ai_difficulty = mode;
     }
-    /* Engine rule at options load: VANILLA means GT4 untouched, phantoms are
-       ours. Refuse once, visibly, and keep the six officials. */
-    if (s->current.phantom_opponents && s->current.ai_difficulty == 0) {
-        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
-        s->current.phantom_opponents = 0;
-        /* the rest of the app reads race.phantoms straight from the store,
-           so the refusal must reach it too, not only the loaded struct */
-        moon_options_set(&s->store, "race.phantoms", "0");
-    }
     {
         const char *raw = moon_options_get(&s->store, "race.field_size", "");
         int field_size = MOON_CONDUCTOR_CARS;
@@ -2567,10 +2558,7 @@ int video_settings_assist_line(void)
 }
 int video_settings_ai_difficulty(void)
 {
-    return settings_active && settings_active->current.ai_difficulty >= 0 &&
-                   settings_active->current.ai_difficulty < 5
-               ? settings_active->current.ai_difficulty
-               : 0;
+    return 0; /* retired picker: one internal mode; sight is always on */
 }
 void video_settings_set_ai_difficulty(int mode)
 {

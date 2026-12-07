@@ -148,6 +148,7 @@ void gt4_step(uint32_t c, int replay, uint32_t buf)
         gt4_walls(c, 1);
     if (!replay)
         gt4_cars_nearby(c);
+        gt4_phantom_sight(c);
     EACH(gt4_car_active_aero(car))
     EACH(gt4_car_wheel_setup(car))
     EACH(gt4_car_ground_query(car))

@@ -1605,12 +1605,6 @@ static int race_lab_apply(race_game *g, char *msg, size_t len)
     g->lab_aggression = (g->lab_aggression % 4 + 4) % 4;
     g->lab_phantoms = (g->lab_phantoms % (MOON_MAX_PHANTOMS + 1) + (MOON_MAX_PHANTOMS + 1)) %
                       (MOON_MAX_PHANTOMS + 1);
-    /* VANILLA means GT4 untouched: the phantom row is forced to 0 before
-       the field is composed. The engine repeats this rule in the core. */
-    if (g->lab_opponents == 0 && g->lab_phantoms > 0) {
-        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
-        g->lab_phantoms = 0;
-    }
     ai_hero_request = g->lab_hero;
     ai_opponents_request = g->lab_opponents;
     g->ai_difficulty = g->lab_opponents;
@@ -3486,10 +3480,6 @@ static void lab_adjust(race_game *g, int row, int dir)
         g->lab_mode = (g->lab_mode + dir + 5) % 5;
         g->lab_hero = g->lab_opponents = g->lab_mode;
         g->lab_aggression = g->lab_mode > 0 ? g->lab_mode - 1 : 0;
-        if (g->lab_mode == 0) {
-            g->lab_phantoms = 0;
-            fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
-        }
         fprintf(stderr, "ai lab: panel mode=%s\n", mode[g->lab_mode]);
         break;
     case 5:
@@ -3497,11 +3487,6 @@ static void lab_adjust(race_game *g, int row, int dir)
         fprintf(stderr, "ai lab: panel aggression=%d\n", g->lab_aggression);
         break;
     case 6:
-        if (g->lab_opponents == 0) {
-            g->lab_phantoms = 0;
-            fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
-            break;
-        }
         g->lab_phantoms = (g->lab_phantoms + dir + (MOON_MAX_PHANTOMS + 1)) %
                           (MOON_MAX_PHANTOMS + 1);
         fprintf(stderr, "ai lab: panel phantoms=%d\n", g->lab_phantoms);

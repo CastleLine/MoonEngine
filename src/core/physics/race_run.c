@@ -224,8 +224,65 @@ static gt4_race_run *phantom_bridge_run;
 /* The rival bridge read from ai.c: the phantom conductor has no real car in
    its six slots, so the car-ahead speed comes from the merged order instead.
    The official conductor keeps the original per-slot read. */
+static float phantom_sight_speed[MOON_MAX_PHANTOMS];
+static int phantom_sight_valid[MOON_MAX_PHANTOMS];
+static unsigned phantom_sight_frame;
+
+/* Officials' eyes: the phantom conductor is separate, so inject the nearest
+   phantom ahead into the official's own follow/target field (obj+0x51/0x44),
+   the field gt4_ai_model reads. NCARS and the six-deep pair tables are not
+   touched. */
+void gt4_phantom_sight(uint32_t c)
+{
+    int pc, nc, trace;
+    if (getenv("MOON_PHANTOM_SIGHT_OFF"))
+        return;
+    if (c == PHANTOM_COND)
+        return;
+    pc = (int)GT4_U32(PHANTOM_COND + CONDUCTOR_FIELD_CAR_COUNT);
+    if (pc <= 0 || pc > MOON_MAX_PHANTOMS)
+        return;
+    nc = (int)GT4_U32(c + CONDUCTOR_FIELD_CAR_COUNT);
+    if (nc <= 0 || nc > MOON_CONDUCTOR_CARS)
+        return;
+    phantom_sight_frame++;
+    for (int j = 0; j < pc; j++) {
+        uint32_t p = PHANTOM_COND + CONDUCTOR_FIELD_CARS_U + (uint32_t)j * CAR_SIZE;
+        phantom_sight_speed[j] = GT4_F32(p + CAR_SPEED);
+        phantom_sight_valid[j] = 1;
+    }
+    trace = getenv("MOON_PHANTOM_SEE") != NULL && phantom_sight_frame % 60u == 0u;
+    for (int i = 0; i < nc; i++) {
+        uint32_t car = c + CONDUCTOR_FIELD_CARS_U + (uint32_t)i * CAR_SIZE;
+        uint32_t obj = car + CAR_FIELD_DRIVER_MODEL;
+        float prog = GT4_F32(car + CAR_FIELD_COURSE_DISTANCE);
+        int best = -1;
+        float best_gap = 80.f;
+        for (int j = 0; j < pc; j++) {
+            uint32_t p = PHANTOM_COND + CONDUCTOR_FIELD_CARS_U + (uint32_t)j * CAR_SIZE;
+            float gap = GT4_F32(p + CAR_FIELD_COURSE_DISTANCE) - prog;
+            if (gap > 0.f && gap < best_gap) {
+                best_gap = gap;
+                best = j;
+            }
+        }
+        if (best >= 0) {
+            GT4_U8(obj + 0x51) = (uint8_t)(8 + best);
+            GT4_F32(obj + 0x44) = 1.0f;
+            if (trace)
+                fprintf(stderr, "see: car=%d kind=phantom id=%d gap=%.1f\n", i, best,
+                        (double)best_gap);
+        }
+    }
+}
+
 float gt4_phantom_rival_speed(uint32_t session, int rival, uint32_t car)
 {
+    if (session != PHANTOM_COND && rival >= 8 && rival < 8 + MOON_MAX_PHANTOMS &&
+        phantom_sight_valid[rival - 8]) {
+        GT4_U8(car + CAR_FIELD_DRIVER_MODEL + 0x43) = 2;
+        return phantom_sight_speed[rival - 8];
+    }
     if (session == PHANTOM_COND && phantom_bridge_run) {
         gt4_race_run *r = phantom_bridge_run;
         for (int j = 0; j < r->phantom_count; j++) {
@@ -878,14 +935,6 @@ gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *
     r->cars = d->cars;
     r->field_size = d->field_size ? d->field_size : d->cars;
     r->ai_difficulty = d->ai_difficulty >= 0 && d->ai_difficulty <= 4 ? d->ai_difficulty : 0;
-    /* Engine rule, at field composition and before any phantom is created:
-       VANILLA means GT4 untouched, and an official that sees one of our
-       phantoms would no longer drive as shipped. */
-    if (r->ai_difficulty == 0 && r->field_size > r->cars) {
-        fprintf(stderr, "phantoms refused: difficulty is vanilla\n");
-        r->field_size = r->cars;
-        r->phantom_refused = 1;
-    }
     r->phantom_count = r->field_size - d->cars;
     if (r->phantom_count > MOON_MAX_PHANTOMS) {
         snprintf(msg, len,
@@ -1064,6 +1113,17 @@ gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *
     w32(GT4_U32(RACE + 0x84) + 0xe408u, d->pit_menu ? 1 : 0);
     if (!load_course(r, r->vol, d->course, msg, len))
         goto fail;
+    if (r->frames == 0 && getenv("MOON_CONDUCTOR_GAP_DUMP")) {
+        uint32_t c = r->cond;
+        fprintf(stderr, "gap dump: n=%u rule=%u order0=%u\n",
+                GT4_U32(c + CONDUCTOR_FIELD_CAR_COUNT),
+                (unsigned)GT4_U8(c + CONDUCTOR_FIELD_RULE_KIND),
+                GT4_U32(c + CONDUCTOR_FIELD_POSITION_ORDER));
+        fprintf(stderr, "gap @ca58:");
+        for (int k = 0; k < 64; k++)
+            fprintf(stderr, " %02x", (unsigned)GT4_U8(c + 0xca58u + (uint32_t)k));
+        fprintf(stderr, "\n");
+    }
     fegetenv(&env);
     gt4_phys_fpu_enter();
     for (int i = 0; i < d->cars; i++) {

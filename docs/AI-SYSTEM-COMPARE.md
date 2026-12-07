@@ -1499,3 +1499,44 @@ The old abort anomaly was hand-counter intent loss, not the room gate: room is
 and fewer passes. The required `why=room` hard > medium monotonicity has an
 empty subset; no threshold change is justified by the log. Stop at this wall.
 Vanilla: no log file when unset, zero craft lines; A/B 0 pixels.
+
+## D.16 Officials see phantoms (2026-12-07)
+
+Survey:
+- `NCARS` is `conductor+0xF8A0`. Readers: `ai.c:2305,2307,2309,2310,2343,2345,2351,2353`
+  and `step.c:59,72,83,96,146,161,169,176,183,195`; `ai.c:1613` bounds a
+  per-player table. A 7/8 count makes `CAR_AT` index into the gap and the
+  six-deep pair/contact loops overrun.
+- Gap `conductor+0xCA58..0xF8A0`: first 64 bytes are zero at race start
+  (`gap @ca58: 00...`), but the header places force-feedback at CA58, licence
+  at CAB8, course at CBD8, the six-by-six pair gaps at CCC8/CCEC, pit at D9E4,
+  lines at DA50 and rules at F818. It is not free. 2(a) is unsafe.
+- Six-deep consumers: `race_run.c:304 entry_at[6]`, `init.c:17
+  SIDES=0x00620AD8[6]`, `career_original.c` contest/finish records, and
+  `replay_file.c:281,316`.
+- `conductor+0x10000-0x7E6 = 0xF81A` is `CONDUCTOR_FIELD_RULE_KIND` (RACE
+  row +2). Value 6 makes `gt4_cars_nearby` call `nearby_forget` for every pair
+  (`ai.c:2327`); it is the non-race/Free-Run kind. The normal race measured
+  `rule=0`, so its pair links are live.
+
+Bridge chosen: 2(b)-safe. The phantom conductor stays separate. After the
+officials' own `gt4_cars_nearby` and before the model, each official's nearest
+phantom ahead within 80 m is written into the field the model already reads,
+`obj+0x51` (follow target) and `obj+0x44`; a `gt4_phantom_rival_speed` mapping
+(phantom id 8+j) supplies that speed. NCARS, the 6-deep pair tables and
+`+0x65` are untouched; the official profile/pace/target are not changed.
+`MOON_PHANTOM_SEE=1` prints `see: car=%d kind=phantom id=%d gap=%.1f`.
+
+Normal 6-official + 6-phantom race, Tsukuba, 2 laps: 123 `see:` lines; all six
+officials (car 0..5) perceived at least one phantom; `phantom contact` lines
+0 with sight and 0 with `MOON_PHANTOM_SIGHT_OFF=1` (same config); center crop
+(160,112)-(480,336) changed 71146 pixels, max 255 against the sight-off shot
+(`/tmp/psight_crop.png` vs `/tmp/psight_off_crop.png`). Not verified: a crop
+that specifically frames an official and a phantom side by side; the changed
+count is the whole race-view crop, not a car-pair identification.
+
+Difficulty retired: the studio Tweaks row named "AI Difficulty" is skipped;
+`video_settings_ai_difficulty()` returns the single internal mode 0; the
+vanilla-disables-phantoms refusals were removed from video_settings and the
+core/lab. The core craft decisions stay lab-only (`gt4_race_run_ai_lab_drive`);
+normal races get sight only. Vanilla A/B remains 0 pixels / 0 craft lines.
