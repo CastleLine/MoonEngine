@@ -3601,6 +3601,19 @@ void gt4_race_run_engine_apply(gt4_race_run *r)
             dsetup = entry_at[donor] + 0x20;
             memcpy(gt4_ptr(psetup + 0x38), gt4_ptr(dsetup + 0x38), 8); /* engine key */
             memcpy(gt4_ptr(psetup + 0xb0), gt4_ptr(dsetup + 0xb0), 8); /* turbine key */
+            /* The transmission travels with the engine: without the donor's
+               ratios the chassis' own gearing strangles the bigger motor
+               (measured: kei + 9000 rpm engine = 68.9 km/h vs 87.2 stock). */
+            {
+                uint32_t pd = GT4_U32(pc + CAR_PARAMS) + PARAMS_DRIVE;
+                uint32_t dd = GT4_U32(dc + CAR_PARAMS) + PARAMS_DRIVE;
+                memcpy(gt4_ptr(pd + DRIVE_RATIOS), gt4_ptr(dd + DRIVE_RATIOS), 0x48);
+                GT4_U8(pd + 2) = GT4_U8(dd + 2);
+                GT4_U16(pd + DRIVE_CLUTCH_RPM) = GT4_U16(dd + DRIVE_CLUTCH_RPM);
+                GT4_U16(pd + 0x2e) = GT4_U16(dd + 0x2e);
+                fprintf(stderr, "engine: swap gears player0 <- donor%d gears=%u\n", donor,
+                        (unsigned)GT4_U8(pd + 2));
+            }
             fprintf(stderr, "engine: swap player0 <- donor%d key=%016llx\n", donor,
                     (unsigned long long)((uint64_t)GT4_U32(psetup + 0x38) |
                                          (uint64_t)GT4_U32(psetup + 0x3c) << 32));
@@ -3609,10 +3622,12 @@ void gt4_race_run_engine_apply(gt4_race_run *r)
     {
         pe = GT4_U32(pc + CAR_PARAMS) + PARAMS_ENGINE;
         if (engine_req_scale != 1.f) {
+            /* torque_nm[] is 24 floats at +0x6c (engine.h). The old code walked
+               them in 2-byte steps as uint16, i.e. it corrupted the curve rather
+               than scaling it: any --engine-scale left the car unable to move. */
             for (int k = 0; k < 24; k++) {
-                uint32_t at = pe + 0x9c + (uint32_t)k * 2;
-                float v = (float)GT4_U16(at) * engine_req_scale;
-                GT4_U16(at) = (uint16_t)(v < 0.f ? 0.f : v > 65535.f ? 65535.f : v);
+                uint32_t at = pe + 0x6c + (uint32_t)k * 4;
+                GT4_F32(at) = GT4_F32(at) * engine_req_scale;
             }
             {
                 float rl = (float)GT4_U16(pe + 0xcc) * engine_req_scale;
@@ -3660,7 +3675,7 @@ int gt4_race_run_frame(gt4_race_run *r)
                     sound = row[0x18];
             }
             for (int k = 0; k < 24; k++) {
-                float t = (float)GT4_U16(e + 0x9c + (uint32_t)k * 2);
+                float t = GT4_F32(e + 0x6c + (uint32_t)k * 4); /* torque_nm[] */
                 if (t > peak) {
                     peak = t;
                     peak_k = k;
@@ -3670,7 +3685,7 @@ int gt4_race_run_frame(gt4_race_run *r)
                     "engine: car=%d key=%016llx redline=%.0f tq_peak=%.1f@%.0f tq_points=%d "
                     "sound=%u\n",
                     i, (unsigned long long)key, (double)GT4_U16(e + 0xcc), (double)peak,
-                    (double)GT4_U8(e + 0x8c + (uint32_t)peak_k), 24, (unsigned)sound);
+                    (double)GT4_F32(e + 0x0c + (uint32_t)peak_k * 4), 24, (unsigned)sound);
             if (i == 0)
                 fprintf(stderr, "engine: car=0 key_addr=%p bytes=%02x%02x%02x%02x%02x%02x%02x%02x "
                                 "torque_addr=%p\n",
@@ -3680,14 +3695,25 @@ int gt4_race_run_frame(gt4_race_run *r)
                         GT4_U8(setup + 0x3f), (void *)(uintptr_t)(e + 0x9c));
         }
     }
+    /* Lab instrument: hold the player flat out, so an engine change can be
+       measured instead of the autopilot's own speed cap. Never a product path. */
+    if (getenv("MOON_LAB_FULL_THROTTLE") && r->frames > 30u) {
+        uint32_t c0 = gt4_race_run_car(r, 0);
+        if (c0) {
+            GT4_F32(c0 + CAR_THROTTLE_REQ) = 1.f;
+            GT4_F32(c0 + CAR_THROTTLE) = 1.f;
+        }
+    }
     if (getenv("MOON_ENGINE_ACCEL_TRACE") && r->frames % 6u == 0u) {
         uint32_t c0 = gt4_race_run_car(r, 0);
         if (c0)
             fprintf(stderr,
-                    "eng run: f=%u t=%.2f kmh=%.1f dist=%.2f rpm=%u lim=%u\n", r->frames,
-                    (double)r->frames / 60.0, (double)GT4_F32(c0 + CAR_ABS_SPEED) * 3.6,
+                    "eng run: f=%u t=%.2f kmh=%.1f dist=%.2f rpm=%u lim=%u thr=%.2f gear=%u\n",
+                    r->frames, (double)r->frames / 60.0,
+                    (double)GT4_F32(c0 + CAR_ABS_SPEED) * 3.6,
                     (double)GT4_F32(c0 + CAR_FIELD_COURSE_DISTANCE),
-                    (unsigned)GT4_U16(c0 + CAR_ENGINE_RPM), (unsigned)GT4_U8(c0 + CAR_LIMITER));
+                    (unsigned)GT4_U16(c0 + CAR_ENGINE_RPM), (unsigned)GT4_U8(c0 + CAR_LIMITER),
+                    (double)GT4_F32(c0 + CAR_THROTTLE), (unsigned)GT4_U8(c0 + CAR_BLOCK_GEAR));
     }
     fegetenv(&env);
     gt4_phys_fpu_enter();
