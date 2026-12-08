@@ -10,6 +10,8 @@
 
 extern const unsigned char moon_logo_black[], moon_logo_white[], moon_logo_icon[];
 extern const size_t moon_logo_black_size, moon_logo_white_size, moon_logo_icon_size;
+extern const unsigned char moon_cog_24[];
+extern const size_t moon_cog_24_size;
 
 static uint8_t *pixels[2];
 static int sizes[2][2], tried[2];
@@ -56,4 +58,18 @@ const uint8_t *brand_icon_rgba(int *width, int *height)
     *width = w;
     *height = h;
     return icon;
+}
+
+const uint8_t *brand_cog_rgba(int *width, int *height)
+{
+    static uint8_t *cog;
+    static int w, h, tried;
+    if (!tried) {
+        int n;
+        tried = 1;
+        cog = stbi_load_from_memory(moon_cog_24, (int)moon_cog_24_size, &w, &h, &n, 4);
+    }
+    *width = w;
+    *height = h;
+    return cog;
 }

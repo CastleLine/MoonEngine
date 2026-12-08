@@ -183,11 +183,19 @@ static int nat_chip_set_data(ah_vm *vm, ah_obj *self, void *d, int argc, const a
     ah_val current = ah_nil();
     if (data)
         ah_get_member(vm, data, "color_index", &current);
+    int slot = -1;
+    if (data) {
+        ah_val garage_index;
+        if (ah_get_member(vm, data, "garage_index", &garage_index) &&
+            (garage_index.t == AV_INT || garage_index.t == AV_LONG) && garage_index.u.i >= 0)
+            slot = (int)garage_index.u.i;
+    }
     int i = argc > 1 ? (int)ah_num(argv[1]) : (int)ah_num(current);
     int n = argc ? car_paints(m, car_label_of(vm, argv[0]), paints, 128) : 0;
     if (w) {
         w->chip_kind = 0;
         w->chip_band_count = 0;
+        w->garage_slot = slot;
     }
     if (w && i >= 0 && i < n) {
         w->chip_kind = paints[i].kind;
@@ -621,11 +629,38 @@ static int nat_owned_summary(ah_vm *vm, ah_obj *self, void *data, int argc, cons
     uint8_t unit[32];
     if (!gt4_game_car_unit(vm, self, unit))
         return ah_error(vm, "owned car summary unavailable");
+    uint64_t donor = 0;
+    int swapped = gt4_game_car_swap_donor(vm, self, &donor);
     if (!(intptr_t)data) {
-        uint32_t bits = car_u32(unit + 8);
-        *ret = ah_int((int)((float)((bits >> 9) & 0x3ffff) / 100.0f + 0.5f));
+        int value;
+        if (swapped) {
+            int32_t stats[3];
+            if (!gt4_game_car_display_stats(vm, self, stats))
+                return ah_error(vm, "owned car summary unavailable");
+            value = (int)((float)((uint32_t)stats[0] & 0x3ffff) / 100.0f + 0.5f);
+        } else {
+            uint32_t bits = car_u32(unit + 8);
+            value = (int)((float)((bits >> 9) & 0x3ffff) / 100.0f + 0.5f);
+        }
+        *ret = ah_int(value);
+        if (getenv("MOON_GARAGE_DUMP")) {
+            ah_val garage_index;
+            int slot = -1;
+            if (ah_get_member(vm, self, "garage_index", &garage_index) &&
+                (garage_index.t == AV_INT || garage_index.t == AV_LONG))
+                slot = (int)garage_index.u.i;
+            fprintf(stderr, "garage row: slot %d power %d%s\n", slot, value,
+                    swapped ? " (donor)" : "");
+        }
     } else if ((intptr_t)data == 2) { /* 00146448: mass / PS, rounded in thousandths. */
         uint32_t ps = (car_u32(unit + 8) >> 9) & 0x3ffff, mass = car_u32(unit + 12) & 8191;
+        if (swapped) {
+            int32_t stats[3];
+            if (gt4_game_car_display_stats(vm, self, stats)) {
+                ps = (uint32_t)stats[0] & 0x3ffffu;
+                mass = (uint32_t)stats[2] & 8191u;
+            }
+        }
         if (!ps || !mass)
             *ret = ah_str(vm, "----");
         else {

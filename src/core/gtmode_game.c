@@ -36,6 +36,20 @@ void gt4_game_set_stats_reader(gt4_game_stats_reader fn, void *ctx)
     stats_reader = fn;
     stats_reader_ctx = ctx;
 }
+static gt4_game_swap_lookup swap_lookup;
+static void *swap_lookup_ctx;
+void gt4_game_set_swap_lookup(gt4_game_swap_lookup fn, void *ctx)
+{
+    swap_lookup = fn;
+    swap_lookup_ctx = ctx;
+}
+static gt4_game_swap_body_reader swap_body_reader;
+static void *swap_body_reader_ctx;
+void gt4_game_set_swap_body_reader(gt4_game_swap_body_reader fn, void *ctx)
+{
+    swap_body_reader = fn;
+    swap_body_reader_ctx = ctx;
+}
 int gt4_game_car_stats(ah_vm *vm, ah_obj *car, int32_t out[3])
 {
     uint8_t body[0x4b8];
@@ -752,7 +766,7 @@ static int car_setting_stats(ah_vm *vm, ah_obj *self, void *data, int argc, cons
     int32_t stats[3];
     if (argc)
         return ah_error(vm, "current car statistics takes no arguments");
-    if (!gt4_game_car_stats(vm, self, stats)) {
+    if (!gt4_game_car_display_stats(vm, self, stats)) {
         ah_val cached = member(vm, self, !strcmp(data, "getCurrentWeight") ? "weight" : "power");
         *ret = !strcmp(data, "getCurrentWeight")
                    ? cached
@@ -761,6 +775,14 @@ static int car_setting_stats(ah_vm *vm, ah_obj *self, void *data, int argc, cons
     }
     *ret = ah_int(!strcmp(data, "getCurrentWeight") ? stats[2]
                                                     : (int32_t)((float)stats[0] / 100.f + .5f));
+    if (!strcmp(data, "getCurrentPower") && getenv("MOON_GARAGE_DUMP")) {
+        uint64_t donor = 0;
+        ah_val index = member(vm, self, "garage_index");
+        int slot = index.t == AV_INT || index.t == AV_LONG ? (int)index.u.i : -1;
+        int swapped = gt4_game_car_swap_donor(vm, self, &donor);
+        fprintf(stderr, "garage row: slot %d power %d%s\n", slot, (int)((float)stats[0] / 100.f + .5f),
+                swapped ? " (donor)" : "");
+    }
     return 0;
 }
 static int car_gear_chart(ah_vm *vm, ah_obj *self, void *data, int argc, const ah_val *argv,
@@ -993,6 +1015,36 @@ int gt4_game_car_body(ah_vm *vm, ah_obj *car, uint8_t out[0x4b8])
         for (unsigned i = 0; i < 32; i++)
             out[0x498 + i] = (uint8_t)ah_array_get(wear, (int)i).u.i;
     return 1;
+}
+int gt4_game_car_swap_donor(ah_vm *vm, ah_obj *car, uint64_t *donor)
+{
+    if (!swap_lookup || !car)
+        return 0;
+    ah_val index = member(vm, car, "garage_index");
+    if (index.t != AV_INT && index.t != AV_LONG)
+        return 0;
+    int slot = (int)index.u.i;
+    if (slot < 0)
+        return 0;
+    uint64_t value = 0;
+    if (!swap_lookup(swap_lookup_ctx, slot, &value) || !value)
+        return 0;
+    if (donor)
+        *donor = value;
+    return 1;
+}
+int gt4_game_car_display_stats(ah_vm *vm, ah_obj *car, int32_t out[3])
+{
+    uint8_t body[0x4b8];
+    uint64_t donor = 0;
+    if (!gt4_game_car_body(vm, car, body) || !stats_reader)
+        return 0;
+    if (swap_body_reader && gt4_game_car_swap_donor(vm, car, &donor)) {
+        uint8_t swapped[0x4b8];
+        if (swap_body_reader(swap_body_reader_ctx, body, donor, swapped))
+            memcpy(body, swapped, sizeof body);
+    }
+    return stats_reader(stats_reader_ctx, body, out);
 }
 static uint64_t bytes_u64(const uint8_t *p)
 {

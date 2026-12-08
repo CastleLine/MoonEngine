@@ -13,6 +13,8 @@
 const uint8_t *brand_logo_rgba(int variant, int *width, int *height);
 /* The square icon (res/moonengine_icon.png), RGBA 256x256; for window icons. */
 const uint8_t *brand_icon_rgba(int *width, int *height);
+/* The engine-swap cog (src/app/assets/ui/cog_24.png), RGBA 24x24. */
+const uint8_t *brand_cog_rgba(int *width, int *height);
 struct plat_texture;
 /* A cached platform texture of the same; NULL on failure. */
 struct plat_texture *brand_logo_texture(int variant, int *width, int *height);

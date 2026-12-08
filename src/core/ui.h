@@ -122,6 +122,7 @@ struct ui_widget {
     uint8_t chip_rgb[3];
     uint8_t chip_bands[4][3]; /* ColorChipFace.setColor(colours): the quick menus' bands */
     int chip_band_count;
+    int garage_slot; /* ColorChipFace.setData: the owned slot shown, -1 for other chips */
     float pointer_rect[4]; /* P: last painted, clipped bounds for desktop input. */
     unsigned drawn_tick; /* ui_draw_tick() when last drawn */
     void *script;        /* the script object bound to this widget, if any */
@@ -162,6 +163,10 @@ void ui_widget_set_image(ui_widget *w, const char *path);
    the package's are; replaces one of the same path */
 void ui_image_draw(ui_project *p, const char *path, float x, float y, float w, float h,
                    float alpha);
+/* Runtime path of the swap cog, registered by the app (no disc asset). */
+#define UI_GARAGE_SWAP_BADGE "image/moon/engine_swap_cog_24.png"
+/* App hook: 1 when this owned garage slot carries an engine swap. */
+void ui_set_garage_swap_lookup(int (*fn)(void *user, int garage_slot), void *user);
 void ui_image_put(ui_project *p, const char *path, int w, int h, const uint8_t *rgba);
 const char *ui_widget_text(ui_project *p, const ui_widget *w);
 const char *ui_widget_source_text(ui_project *p, const ui_widget *w);

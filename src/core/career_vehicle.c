@@ -512,6 +512,46 @@ int gt4_career_vehicle_stats(void *ctx, const uint8_t body[0x4b8], int32_t out[3
     return 1;
 }
 
+/* Menu display overlay: borrow the donor's engine row (the same garage entry
+   key at setup +0x38 the race swap copies), keeping the owned car's chassis.
+   It only writes the caller's copy; the saved body and unit are untouched. */
+int gt4_career_vehicle_donor_body(void *ctx, const uint8_t body[0x4b8], uint64_t donor_key,
+                                  uint8_t out[0x4b8])
+{
+    gt4_career_vehicle *v = ctx;
+    if (!v || !body || !out || !donor_key || (donor_key >> 32) != 0)
+        return 0;
+    uint8_t *old = gt4_phys_mem;
+    const gt4_specdb_src *old_db = gt4_phys_specdb;
+    uint32_t scratch = gt4_phys_scratch;
+    fenv_t env;
+    fegetenv(&env);
+    memcpy(v->ram, v->image, RAM_SIZE);
+    gt4_phys_mem = v->ram;
+    gt4_phys_specdb = &v->db;
+    gt4_phys_scratch = TMP;
+    gt4_phys_fpu_enter();
+    uint32_t donor_garage = TMP + 0x3000, donor_scratch = TMP + 0x4000;
+    memset(gt4_ptr(donor_garage), 0, 0x680);
+    memset(gt4_ptr(donor_scratch), 0, 0x680);
+    int ok = gt4_garage_new(donor_garage, donor_key, &v->db, donor_scratch);
+    if (ok) {
+        memcpy(out, body, 0x4b8);
+        unsigned slot = r32(out + 0x488);
+        if (slot >= 3)
+            ok = 0;
+        else {
+            memcpy(out + slot * 0x178 + 0x38, gt4_ptr(donor_garage + 0x38), 8);
+            memcpy(out + slot * 0x178 + 0xb0, gt4_ptr(donor_garage + 0xb0), 8);
+        }
+    }
+    gt4_phys_mem = old;
+    gt4_phys_specdb = old_db;
+    gt4_phys_scratch = scratch;
+    fesetenv(&env);
+    return ok;
+}
+
 /* 00156BF0..56CCC reads the stock display record, not the live race world.
    Contact x (00364C40), tire width (00364D78), signed axle z (00364C60),
    overhangs (00364F70/80). Private scratch; no physics implementation edits. */

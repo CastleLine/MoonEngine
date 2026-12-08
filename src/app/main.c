@@ -3059,6 +3059,25 @@ static void lcam_slot(int slot, const float eye[3], const float target[3], const
 }
 
 static char seed_car_label[96];
+/* Menu engine-swap overlay: the registry is the only source the garage shows,
+   the same per-slot record the race path already reads. */
+static int app_swap_lookup(void *ctx, int slot, uint64_t *donor)
+{
+    (void)ctx;
+    return moon_engine_swap_get(slot, donor);
+}
+static int app_swap_present(void *ctx, int slot)
+{
+    (void)ctx;
+    uint64_t donor = 0;
+    return moon_engine_swap_get(slot, &donor);
+}
+static void app_bind_swap_overlay(void)
+{
+    gt4_game_set_swap_lookup(app_swap_lookup, NULL);
+    gt4_game_set_swap_body_reader(gt4_career_vehicle_donor_body, app_car_factory);
+    ui_set_garage_swap_lookup(app_swap_present, NULL);
+}
 /* --seed-car <label>: put one car in the active save (lab fixture).
    Without it there is no garage row to hang a badge on. */
 static int app_seed_car(const char *label, const char *saves)
@@ -4849,6 +4868,7 @@ int main(int argc, char **argv)
         gt4_game_set_stats_reader(gt4_career_vehicle_stats, app_car_factory);
         gt4_game_set_service_reader(gt4_career_vehicle_service_geometry, app_car_factory);
         gt4_game_set_setting_reader(gt4_career_vehicle_setting, app_car_factory);
+        app_bind_swap_overlay();
         gt4_game_load_disc(argv[1]);
         int seeded = app_seed_car(seed_car_label, startup.preferences.saves);
         return seeded ? 0 : 1;
@@ -5700,6 +5720,7 @@ int main(int argc, char **argv)
     gt4_game_set_stats_reader(gt4_career_vehicle_stats, app_car_factory);
     gt4_game_set_service_reader(gt4_career_vehicle_service_geometry, app_car_factory);
     gt4_game_set_setting_reader(gt4_career_vehicle_setting, app_car_factory);
+    app_bind_swap_overlay();
     gt4_vol *vol = gt4_vol_open(argv[1], &err);
     SDL_PumpEvents();
     if (vol && !gt4_game_load_disc(argv[1]))
@@ -8704,6 +8725,9 @@ done:
     gt4_game_set_stats_reader(NULL, NULL);
     gt4_game_set_service_reader(NULL, NULL);
     gt4_game_set_setting_reader(NULL, NULL);
+    gt4_game_set_swap_lookup(NULL, NULL);
+    gt4_game_set_swap_body_reader(NULL, NULL);
+    ui_set_garage_swap_lookup(NULL, NULL);
     for (int i = 0; i < 2; i++) {
         showroom_close(split_selection_cars[i]);
         split_selection_cars[i] = NULL;

@@ -935,7 +935,7 @@ static int nat_quick_catalog(ah_vm *vm, ah_obj *self, void *d, int argc, const a
     }
     char text[128];
     int32_t stats[3] = {0};
-    if (mode >= 2 && !gt4_game_car_stats(vm, self, stats)) {
+    if (mode >= 2 && !gt4_game_car_display_stats(vm, self, stats)) {
         free(strings);
         return ah_error(vm, "current car statistics unavailable");
     }

@@ -798,6 +798,7 @@ static ui_widget *widget_new(ui_project *p)
     if (!w)
         return NULL;
     w->car_color_index = -1;
+    w->garage_slot = -1;
     if (p->nall == p->allcap) {
         int cap = p->allcap ? p->allcap * 2 : 256;
         ui_widget **grown = realloc(p->all, (size_t)cap * sizeof *grown);
@@ -871,6 +872,13 @@ void ui_image_draw(ui_project *p, const char *path, float x, float y, float w, f
         return;
     uint8_t tint[4] = {255, 255, 255, (uint8_t)(255 * fminf(1, fmaxf(0, alpha)))};
     plat_draw_quad(im->tex, x, y, w, h, 0, 0, 1, 1, tint);
+}
+static int (*garage_swap_lookup)(void *user, int garage_slot);
+static void *garage_swap_user;
+void ui_set_garage_swap_lookup(int (*fn)(void *user, int garage_slot), void *user)
+{
+    garage_swap_lookup = fn;
+    garage_swap_user = user;
 }
 void ui_image_put(ui_project *p, const char *path, int w, int h, const uint8_t *rgba)
 {
@@ -2803,6 +2811,19 @@ static void draw_widget(ui_project *p, const ui_widget *w, frame parent, clip_re
             (*drawn)++;
         } else
             (*skipped)++;
+        if (w->garage_slot >= 0 && garage_swap_lookup &&
+            garage_swap_lookup(garage_swap_user, w->garage_slot)) {
+            /* The authored icon column is the chip's column: centre the cog on
+               it, in virtual 640x480 units like every other menu face. */
+            float side = 24.f, cx = f.x + f.w * .5f, cy = f.y + f.h * .5f;
+            uint8_t tint[4][4] = {{255, 255, 255, 255},
+                                  {255, 255, 255, 255},
+                                  {255, 255, 255, 255},
+                                  {255, 255, 255, 255}};
+            apply_alpha(tint, f.alpha);
+            draw_image(p, root, UI_GARAGE_SWAP_BADGE, cx - side * .5f, cy - side * .5f, side, side,
+                       tint);
+        }
         if(w->chip_kind) draw_paint_hover(p,w,f,clip);
     } else if (!strcmp(type, "ColorFace")) {
         if (color_list(n, "color", col) || w->has_runtime_color) {

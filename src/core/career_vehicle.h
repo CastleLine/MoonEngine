@@ -22,6 +22,9 @@ int gt4_career_vehicle_build(const gt4_specdb_src *db, uint64_t key, int32_t col
                              uint8_t body[0x4b8]);
 int gt4_career_vehicle_auto_gears(void *ctx, uint8_t body[0x4b8]);
 int gt4_career_vehicle_stats(void *ctx, const uint8_t body[0x4b8], int32_t out[3]);
+/* Menu display only: copy body with the donor's engine/turbine row applied. */
+int gt4_career_vehicle_donor_body(void *ctx, const uint8_t body[0x4b8], uint64_t donor_key,
+                                  uint8_t out[0x4b8]);
 int gt4_career_vehicle_service_geometry(void *ctx, const uint8_t body[0x4b8], float out[12]);
 int gt4_career_vehicle_setting(void *ctx, uint8_t body[0x4b8], int operation, int auto_override,
                                gt4_setting_details *out);

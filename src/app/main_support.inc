@@ -791,6 +791,10 @@ static menu *load(gt4_vol *v, int k)
     if (m) {
         ui_set_capture_renderer(menu_ui(m), video_grab);
         menu_set_profile_picker(m, present_profile_picker);
+        int cw = 0, ch = 0;
+        const uint8_t *cog = brand_cog_rgba(&cw, &ch);
+        if (cog && cw > 0 && ch > 0)
+            ui_image_put(menu_ui(m), UI_GARAGE_SWAP_BADGE, cw, ch, cog);
     }
     if (m && k == 17) app_jukebox_attach(m);
     menu_set_presenter(m, present_wait, NULL);

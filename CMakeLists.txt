@@ -261,9 +261,11 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/fsr_source.c
 # The Moon Engine logo (project art, res/logo_*.png) embedded for the title corners
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/moon_logo.c
   COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_BINARY_DIR}/moon_logo.c -DDIR=${CMAKE_SOURCE_DIR}/res
+          -DCOG=${CMAKE_SOURCE_DIR}/src/app/assets/ui/cog_24.png
           -P ${CMAKE_SOURCE_DIR}/cmake/embed_logo.cmake
   DEPENDS ${CMAKE_SOURCE_DIR}/res/logo_black.png ${CMAKE_SOURCE_DIR}/res/logo_white.png
           ${CMAKE_SOURCE_DIR}/res/moonengine_icon.png
+          ${CMAKE_SOURCE_DIR}/src/app/assets/ui/cog_24.png
           ${CMAKE_SOURCE_DIR}/cmake/embed_logo.cmake)
 if(NINTENDO_SWITCH OR ANDROID)
   set(MOON_FSR_SOURCES src/platform/sdl/fsr_disabled.c)

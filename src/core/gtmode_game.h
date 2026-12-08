@@ -26,6 +26,17 @@ void gt4_game_set_setting_reader(gt4_game_setting_reader fn, void *ctx);
 typedef int (*gt4_game_stats_reader)(void *ctx, const uint8_t body[0x4b8], int32_t out[3]);
 void gt4_game_set_stats_reader(gt4_game_stats_reader fn, void *ctx);
 int gt4_game_car_stats(ah_vm *vm, ah_obj *car, int32_t out[3]);
+/* App-supplied engine-swap overlay for menu display. The lookup maps an owned
+   garage slot to a donor car key; the body reader rebuilds the display body
+   with that donor's engine row. Neither changes the saved car. */
+typedef int (*gt4_game_swap_lookup)(void *ctx, int garage_index, uint64_t *donor);
+void gt4_game_set_swap_lookup(gt4_game_swap_lookup fn, void *ctx);
+typedef int (*gt4_game_swap_body_reader)(void *ctx, const uint8_t body[0x4b8], uint64_t donor,
+                                         uint8_t out[0x4b8]);
+void gt4_game_set_swap_body_reader(gt4_game_swap_body_reader fn, void *ctx);
+int gt4_game_car_swap_donor(ah_vm *vm, ah_obj *car, uint64_t *donor);
+/* Stats as the garage/menu should show them: the donor engine when swapped. */
+int gt4_game_car_display_stats(ah_vm *vm, ah_obj *car, int32_t out[3]);
 typedef int (*gt4_game_service_reader)(void *ctx, const uint8_t body[0x4b8], float out[12]);
 void gt4_game_set_service_reader(gt4_game_service_reader fn, void *ctx);
 int gt4_game_car_service_geometry(ah_vm *vm, ah_obj *car, float out[12]);
