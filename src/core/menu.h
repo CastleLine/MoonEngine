@@ -356,6 +356,7 @@ int menu_car_paint(menu *m, const char *label, int index, uint8_t rgb[3],
 /* SplitRoot uses either a catalog label or the selected MCarGarage.
    -1 invalid owned body, 0 catalog, 1 owned; body excludes class header. */
 int menu_split_owned(menu *m, int port, uint8_t body[0x4b8], int *color);
+int menu_riding_garage_index(menu *m);
 
 /* Virtual loading interval in seconds, from 0.5 to 1.0 per transition. */
 float menu_loading_duration(menu *m);

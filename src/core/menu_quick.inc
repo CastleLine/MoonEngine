@@ -158,6 +158,20 @@ int menu_riding_color(menu *m)
     return (int)ah_num(color);
 }
 
+/* Which owned garage slot is the captain riding? -1 when the save has none.
+   The garage object keeps it per car (menu_car.inc garage_ui_get exposes the
+   same member), so a swap can be pinned to ONE owned car, not to a model. */
+int menu_riding_garage_index(menu *m)
+{
+    ah_val garage, car, idx;
+    if (!m || !ah_get_member(m->vm, game_object(m), "garage", &garage) || garage.t == AV_NIL)
+        return -1;
+    if (!ah_get_member(m->vm, ah_as_obj(garage, AO_MODULE), "riding_car", &car) || car.t == AV_NIL)
+        return -1;
+    if (!ah_get_member(m->vm, ah_as_obj(car, AO_MODULE), "garage_index", &idx) || idx.t == AV_NIL)
+        return -1;
+    return (int)ah_num(idx);
+}
 int menu_split_owned(menu *m, int port, uint8_t body[0x4b8], int *color)
 {
     if (!m || port < 0 || port > 1 || !body || !color)

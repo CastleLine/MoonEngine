@@ -26,6 +26,7 @@
 #include "mot1.h"
 #include "race_view.h"
 #include "photo_travel.h"
+#include "engine_swaps.h"
 #include "race_game.h"
 #include "race_hud.h"
 #include "race_run.h"
@@ -5031,6 +5032,38 @@ int main(int argc, char **argv)
             gt4_race_run_engine_donor_key((uint64_t)k);
             continue;
         }
+        if (!strcmp(argv[i], "--engine-swap-set")) {
+            char *end;
+            long slot;
+            unsigned long long donor;
+            if (i + 2 >= argc)
+                return 2;
+            slot = strtol(argv[++i], &end, 10);
+            if (*argv[i] == 0 || *end || slot < 0 || slot > 999)
+                return 2;
+            donor = strtoull(argv[++i], &end, 16);
+            if (*argv[i] == 0 || *end || donor == 0)
+                return 2;
+            if (!moon_engine_swap_set((int)slot, (uint64_t)donor,
+                                      i + 1 < argc ? argv[++i] : NULL)) {
+                fprintf(stderr, "engine swap: cannot write the swap list\n");
+                return 1;
+            }
+            fprintf(stderr, "engine swap: garage slot %ld -> donor %016llx\n", slot, donor);
+            continue;
+        }
+        if (!strcmp(argv[i], "--engine-swap-clear")) {
+            char *end;
+            long slot;
+            if (++i >= argc)
+                return 2;
+            slot = strtol(argv[i], &end, 10);
+            if (*argv[i] == 0 || *end || slot < 0 || slot > 999)
+                return 2;
+            moon_engine_swap_set((int)slot, 0, NULL);
+            fprintf(stderr, "engine swap: garage slot %ld cleared\n", slot);
+            continue;
+        }
         if (!strcmp(argv[i], "--engine-donor")) {
             if (++i >= argc || !argv[i][0])
                 return 2;
@@ -7110,6 +7143,21 @@ int main(int argc, char **argv)
                                      "Cannot read Photo Drive rules or equipped car.");
                     } else {
                         race_game_set_field_size(race_phantoms_on() ? field_size : 0);
+                        /* the captain's own car may carry an engine swap: it is
+                           pinned to that garage slot, never to the model */
+                        {
+                            int slot = menu_riding_garage_index(mn);
+                            uint64_t donor = 0;
+                            if (slot >= 0 && moon_engine_swap_get(slot, &donor)) {
+                                gt4_race_run_engine_donor_key(donor);
+                                fprintf(stderr, "engine swap: garage slot %d -> donor %016llx %s\n",
+                                        slot, (unsigned long long)donor,
+                                        moon_engine_swap_name(slot) ? moon_engine_swap_name(slot)
+                                                                    : "");
+                            } else {
+                                gt4_race_run_engine_donor_key(0);
+                            }
+                        }
                         started =
                             race_game_start(game, race_course, race_car, race_color, race_other_ptr,
                                             race_other_colors, nothers, msg, sizeof msg);
