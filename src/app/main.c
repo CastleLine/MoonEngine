@@ -13,7 +13,7 @@
 #endif
 #include <sys/stat.h>
 #include <signal.h>
-#if defined(__linux__) || defined(__APPLE__)
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(__ANDROID__)
 #include <execinfo.h>
 #endif
 #include <time.h>
@@ -82,7 +82,7 @@ static void lab_crash(int sig)
     fprintf(f, "signal=%d frame=unknown mode=unknown\n", sig);
     gt4_lab_ring_dump(f);
     fflush(f);
-#if defined(__linux__) || defined(__APPLE__)
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(__ANDROID__)
     {
         void *bt[32];
         int n = backtrace(bt, 32);
