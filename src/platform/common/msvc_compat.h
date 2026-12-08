@@ -33,4 +33,20 @@ static inline int moon_putenv_s(const char *name, const char *value) {
 
 #endif /* !_WIN32 */
 
+/* libnx's newlib is not POSIX: no getpid(), no _exit(), no getcwd(), no X_OK.
+ * The console build only needs these to compile -- the music downloader's
+ * path probing is a desktop feature, so the stubs fail closed. */
+#ifdef __SWITCH__
+#include <stdlib.h>
+#ifndef X_OK
+#define X_OK 1
+#endif
+#define getpid() 1
+#define _exit(code) exit(code)
+static inline char *moon_switch_getcwd(char *buf, size_t n) { (void)buf; (void)n; return 0; }
+#define getcwd moon_switch_getcwd
+static inline int moon_switch_access(const char *path, int mode) { (void)path; (void)mode; return -1; }
+#define access moon_switch_access
+#endif /* __SWITCH__ */
+
 #endif /* MOON_MSVC_COMPAT_H */
