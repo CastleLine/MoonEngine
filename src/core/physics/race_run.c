@@ -3579,6 +3579,22 @@ static float engine_req_scale = 1.f;
 static int engine_req_redline = 0;
 static uint64_t engine_req_donor_key;
 static int engine_applied;
+
+/* Where the donor's own garage entry lives, and what the swap was, so the audio
+   layer can open the donor's engine bank (label + soundNum) for that one car. */
+enum { DONOR_REC = 0x01e40000, DONOR_GAR = 0x01e41900, DONOR_WEAR = 0x01e42000,
+       DONOR_BUF = 0x01e43000, DONOR_SCRATCH = 0x01e44000 };
+static int engine_swap_active;
+static uint64_t engine_swap_car;
+static uint32_t engine_swap_garage;
+uint32_t gt4_race_run_engine_donor_garage(void)
+{
+    return engine_swap_active ? engine_swap_garage : 0;
+}
+uint64_t gt4_race_run_engine_donor_car(void)
+{
+    return engine_swap_active ? engine_swap_car : 0;
+}
 void gt4_race_run_engine_donor_key(uint64_t key)
 {
     engine_req_donor_key = key;
@@ -3590,8 +3606,6 @@ static int build_donor_params(const gt4_specdb_src *db, uint64_t key, uint32_t *
 {
     /* Its own scratch: the ratings' block (0x01d00000) is live during a race, and
        borrowing it killed the whole field (0 rpm, car never moved). */
-    enum { DONOR_REC = 0x01e40000, DONOR_GAR = 0x01e41900, DONOR_WEAR = 0x01e42000,
-           DONOR_BUF = 0x01e43000, DONOR_SCRATCH = 0x01e44000 };
     memset(gt4_ptr(DONOR_GAR), 0, 0x680);
     memset(gt4_ptr(DONOR_SCRATCH), 0, 0x680);
     if (!gt4_garage_new(DONOR_GAR, key, db, DONOR_SCRATCH))
@@ -3666,8 +3680,13 @@ void gt4_race_run_engine_apply(gt4_race_run *r)
             GT4_U16(pd + DRIVE_CLUTCH_RPM) = GT4_U16(dd + DRIVE_CLUTCH_RPM);
             GT4_U16(pd + 0x2e) = GT4_U16(dd + 0x2e);
             psetup = entry_at[0] + 0x20;
-            GT4_U32(psetup + 0x38) = (uint32_t)(engine_req_donor_key & 0xffffffffu);
-            GT4_U32(psetup + 0x3c) = (uint32_t)(engine_req_donor_key >> 32);
+            /* Slot 0x38 stays the car's OWN engine row, so the audio layer can
+               still fetch it; the donor's voice is applied in race_audio.c from
+               the donor's garage entry below. Writing the donor's CAR key here
+               made the sound fetch return nothing (engine=00000). */
+            engine_swap_car = engine_req_donor_key;
+            engine_swap_garage = DONOR_GAR;
+            engine_swap_active = 1;
             fprintf(stderr, "engine: donor key=%016llx gears=%u\n",
                     (unsigned long long)engine_req_donor_key, (unsigned)GT4_U8(pd + 2));
         } else

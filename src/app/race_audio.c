@@ -458,8 +458,13 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
     free(road);
     size_t labels_size = 0;
     uint8_t *labels = gt4_vol_read(a->vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &labels_size);
+    /* Car 0 is the captain's own: if it carries an engine swap, open the
+       DONOR's voice (its label + its engine row's soundNum), not the body's. */
+    uint32_t donor_garage = gt4_race_run_engine_donor_garage();
+    uint64_t donor_car = gt4_race_run_engine_donor_car();
     for (int i = 0; i < a->cars; i++) {
-        uint32_t garage = GT4_U32(entries + i * 4) + 0x20;
+        int swapped = (i == 0 && donor_garage != 0);
+        uint32_t garage = swapped ? donor_garage : GT4_U32(entries + i * 4) + 0x20;
         uint8_t row[256];
         for (int k = 0; k < 3; k++) {
             a->engine[i][k].hw[0] = a->engine[i][k].hw[1] = -1;
@@ -481,7 +486,9 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
             variant = row[6];
         if (fetch_row(garage, 0xb0, row) && row[9])
             variant += 4;
-        const char *label = gt4_specdb_label_for_id(labels, labels_size, GT4_U32(garage));
+        const char *label = gt4_specdb_label_for_id(
+            labels, labels_size,
+            swapped ? (uint32_t)donor_car : GT4_U32(garage));
         a->bank[i][0] = gt4_engine_bank_open_car(a->vol, label, id, -1);
         a->bank[i][1] = a->road;
         a->bank[i][2] = gt4_engine_bank_open_car(a->vol, label, id, variant);
