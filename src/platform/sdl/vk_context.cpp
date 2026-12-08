@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <limits>
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <execinfo.h>
 #endif
 
@@ -177,7 +177,7 @@ std::shared_ptr<Image> Context::image(int w, int h, VkFormat format, int levels)
     check(vkCreateImage(device, &info, nullptr, &im->handle), "vkCreateImage");
     if (texstats && (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
         texstat_new_textures++;
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
         /* Level 2: count each distinct allocation site, with a backtrace. */
         if (texstats_level >= 2) {
             void *frames[10];
