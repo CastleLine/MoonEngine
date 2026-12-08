@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Cogwheel badge for engine-swapped cars: eight teeth, open hub, single
+       flat colour so it still reads at 16-24 px. No embedded images. -->
+  <g fill="#ff8a00">
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(0.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(45.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(90.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(135.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(180.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(225.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(270.0 32 32)"/>
+    <rect x="27.00" y="8.00" width="10" height="8" rx="1.5" transform="rotate(315.0 32 32)"/>
+    <path fill-rule="evenodd" d="M13,32 a19,19 0 1,0 38,0 a19,19 0 1,0 -38,0 Z M24,32 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z"/>
+  </g>
+</svg>
