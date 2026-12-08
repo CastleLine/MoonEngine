@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 64" width="128" height="64">
+  <!-- Engine + cog badge, flat single colour so it survives 24 px.
+       The engine reads by its silhouette: two valve covers on top, a heavy
+       crankcase below, three exhaust runners on the left. The cog sits beside
+       it with even-odd teeth and a real hub hole. -->
+  <g fill="#ff8a00">
+    <!-- exhaust runners -->
+    <rect x="8" y="22" width="12" height="5" rx="1"/>
+    <rect x="8" y="31" width="12" height="5" rx="1"/>
+    <rect x="8" y="40" width="12" height="5" rx="1"/>
+    <!-- crankcase -->
+    <path d="M22 44h46l-5 11H27z"/>
+    <!-- block -->
+    <rect x="18" y="24" width="50" height="20" rx="2"/>
+    <!-- valve covers -->
+    <rect x="24" y="13" width="17" height="11" rx="2"/>
+    <rect x="45" y="13" width="17" height="11" rx="2"/>
+    <rect x="28" y="5" width="9" height="8" rx="1.5"/>
+    <rect x="49" y="5" width="9" height="8" rx="1.5"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(0.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(45.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(90.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(135.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(180.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(225.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(270.0 99 32)"/>
+    <rect x="94.50" y="9.00" width="9" height="9" rx="1.6" transform="rotate(315.0 99 32)"/>
+    <path fill-rule="evenodd" d="M83,32 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0 Z M94,32 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z"/>
+  </g>
+</svg>
