@@ -3058,6 +3058,77 @@ static void lcam_slot(int slot, const float eye[3], const float target[3], const
     }
 }
 
+static char seed_car_label[96];
+/* --seed-car <label>: put one car in the active save (lab fixture).
+   Without it there is no garage row to hang a badge on. */
+static int app_seed_car(const char *label, const char *saves)
+{
+    if (!label || !*label)
+        return 0;
+    char derived[512];
+    const char *dir = saves && *saves ? saves : NULL;
+    if (!dir) {
+        const char *base = getenv("XDG_DATA_HOME");
+        const char *home = getenv("HOME");
+        if (base && *base)
+            snprintf(derived, sizeof derived, "%s/MoonEngine/MoonEngine/saves", base);
+        else if (home && *home)
+            snprintf(derived, sizeof derived, "%s/.local/share/MoonEngine/MoonEngine/saves", home);
+        else
+            derived[0] = 0;
+        if (derived[0])
+            dir = derived;
+    }
+    fprintf(stderr, "seed: saves dir '%s'\n", dir ? dir : "(none)");
+    gt4_save_init(dir);
+    if (!gt4_save_active())
+        gt4_save_load_slot(1); /* the fixture lives in the existing profile */
+    fprintf(stderr, "seed: save %s\n", gt4_save_active() ? "active" : "not active yet");
+    if (!gt4_save_active() && !gt4_save_create(1, "Moon")) {
+        fprintf(stderr, "seed: cannot create a save %s\n",
+                gt4_save_error() && gt4_save_error()[0] ? gt4_save_error() : "");
+        return 0;
+    }
+    ah_vm *vm = ah_vm_new();
+    ah_obj *game = ah_module_new(vm, "game", ah_root(vm), NULL, NULL);
+    gt4_save_restore(vm, game);
+    ah_val garage_v, cars_v;
+    ah_obj *cars = NULL;
+    if (!ah_get_member(vm, game, "garage", &garage_v))
+        goto fail;
+    ah_obj *garage = ah_as_obj(garage_v, AO_MODULE);
+    if (!garage)
+        goto fail;
+    if (ah_get_member(vm, garage, "cars", &cars_v))
+        cars = ah_as_obj(cars_v, AO_ARRAY);
+    if (!cars) {
+        cars = ah_array_new(vm);
+        ah_set_member(vm, garage, "cars", ah_objv(cars));
+    }
+    int n = ah_array_size(cars);
+    ah_obj *car = ah_module_new(vm, "car", NULL, NULL, NULL);
+    if (!gt4_game_construct_car(vm, car, label, 0, 0)) {
+        fprintf(stderr, "seed: the disc cannot build '%s'\n", label);
+        goto fail;
+    }
+    ah_set_member(vm, car, "car_code", ah_str(vm, label));
+    ah_set_member(vm, car, "color_index", ah_int(0));
+    ah_set_member(vm, car, "garage_index", ah_int(n));
+    ah_array_push(vm, cars, ah_objv(car));
+    ah_set_member(vm, garage, "riding_index", ah_int(n));
+    {
+        int ok = gt4_save_capture(vm, game, 1) && gt4_save_store();
+        fprintf(stderr, "seed: %s slot %d -> %s\n", label, n,
+                ok ? "saved" : (gt4_save_error() ? gt4_save_error() : "save failed"));
+        ah_vm_free(vm);
+        return ok;
+    }
+fail:
+    fprintf(stderr, "seed: no garage in this save\n");
+    ah_vm_free(vm);
+    return 0;
+}
+
 /* --studio <car>: the white studio room on its own - no menu, no game, no disc
    navigation. The captain's front door lands here once the ISO and the graphics
    backend are chosen; --shot FILE turns it into a picture so it can be judged.
@@ -4725,6 +4796,18 @@ static int lab_key_named(const char *name)
 
 int main(int argc, char **argv)
 {
+    /* --seed-car can arrive before any mode is chosen: read it here so the game
+       path (which skips the launcher's argument loop) still sees it. */
+    for (int seed_arg = 1; seed_arg + 1 < argc; seed_arg++) {
+        if (!strcmp(argv[seed_arg], "--seed-car") &&
+            strlen(argv[seed_arg + 1]) < sizeof seed_car_label) {
+            snprintf(seed_car_label, sizeof seed_car_label, "%s", argv[seed_arg + 1]);
+            /* launcher_bootstrap may re-exec the process without our arguments,
+               so carry the request in the environment too. */
+            setenv("MOON_SEED_CAR", seed_car_label, 1);
+            fprintf(stderr, "seed: request '%s'\n", seed_car_label);
+        }
+    }
     signal(SIGSEGV, lab_crash);
     signal(SIGABRT, lab_crash);
     signal(SIGILL, lab_crash);
@@ -4751,6 +4834,25 @@ int main(int argc, char **argv)
     int front_end = (prepared == 2); /* no-argument launch: the studio front-end */
     fprintf(stderr, "launcher: %s (arguments %d)\n",
             front_end ? "studio front-end" : "game", argc); /* the Android no-arg proof */
+    /* --seed-car: the fixture runs before the mode split, so it works whether the
+       disc arrived on the command line or from the launcher's preferences. */
+    {
+        const char *env_seed = getenv("MOON_SEED_CAR");
+        if (!seed_car_label[0] && env_seed && *env_seed)
+            snprintf(seed_car_label, sizeof seed_car_label, "%s", env_seed);
+    }
+    if (seed_car_label[0]) {
+        app_car_ratings = gt4_car_ratings_open(argv[1]);
+        app_car_factory = gt4_career_vehicle_open(argv[1]);
+        gt4_game_set_car_factory(gt4_career_vehicle_create_seeded, app_car_factory);
+        gt4_game_set_auto_gears(gt4_career_vehicle_auto_gears, app_car_factory);
+        gt4_game_set_stats_reader(gt4_career_vehicle_stats, app_car_factory);
+        gt4_game_set_service_reader(gt4_career_vehicle_service_geometry, app_car_factory);
+        gt4_game_set_setting_reader(gt4_career_vehicle_setting, app_car_factory);
+        gt4_game_load_disc(argv[1]);
+        int seeded = app_seed_car(seed_car_label, startup.preferences.saves);
+        return seeded ? 0 : 1;
+    }
     {
         char args[512];
         size_t used = 0;
@@ -5053,6 +5155,12 @@ int main(int argc, char **argv)
             if (*argv[i] == 0 || *end || k == 0)
                 return 2;
             gt4_race_run_engine_donor_key((uint64_t)k);
+            continue;
+        }
+        if (!strcmp(argv[i], "--seed-car")) {
+            if (++i >= argc || !argv[i][0] || strlen(argv[i]) > 64)
+                return 2;
+            snprintf(seed_car_label, sizeof seed_car_label, "%s", argv[i]);
             continue;
         }
         if (!strcmp(argv[i], "--engine-swap-set")) {
@@ -5582,6 +5690,7 @@ int main(int argc, char **argv)
     }
 #endif
     /* Disc-dependent tables and the volume open now that the disc is known. */
+
     app_car_ratings = gt4_car_ratings_open(argv[1]);
     SDL_PumpEvents(); /* P: keep the window answering while the disc's tables load */
     app_car_factory = gt4_career_vehicle_open(argv[1]);
@@ -5596,6 +5705,10 @@ int main(int argc, char **argv)
     if (vol && !gt4_game_load_disc(argv[1]))
         fprintf(stderr,
                 "career: original calendar, price or oil constants unavailable for this disc\n");
+    if (seed_car_label[0]) {
+        app_seed_car(seed_car_label, startup.preferences.saves);
+        return 0; /* fixture mode: seed the save and stop */
+    }
     SDL_PumpEvents();
     if (vol && !present_startup_load(vol)) {
         plat_dialog("Load Game",
