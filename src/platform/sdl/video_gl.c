@@ -113,26 +113,7 @@ static int cpu_stage_timing;
 static uint64_t cpu_stage_wait_ns, cpu_stage_present_ns;
 uint64_t video_frame_wait_ns(void) { return cpu_stage_wait_ns; }
 uint64_t video_frame_present_ns(void) { return cpu_stage_present_ns; }
-/* MOON_CPU_PROFILE render-stage sub-timers (see frame_profile.h). */
-static int moon_fp_on;
-static uint64_t moon_fp_ns[MOON_FP_COUNT];
-void moon_frame_profile_set_enabled(int on)
-{
-    moon_fp_on = on != 0;
-    if (!moon_fp_on)
-        moon_frame_profile_reset();
-}
-int moon_frame_profile_is_on(void) { return moon_fp_on; }
-void moon_frame_profile_add(int stage, uint64_t ns)
-{
-    if (moon_fp_on && ns && stage >= 0 && stage < MOON_FP_COUNT)
-        moon_fp_ns[stage] += ns;
-}
-uint64_t moon_frame_profile_get(int stage)
-{
-    return stage >= 0 && stage < MOON_FP_COUNT ? moon_fp_ns[stage] : 0;
-}
-void moon_frame_profile_reset(void) { memset(moon_fp_ns, 0, sizeof moon_fp_ns); }
+/* Render-stage sub-timers live in frame_profile.c: every renderer needs them. */
 void video_set_bench_finish(int on) { bench_finish = on != 0; }
 uint64_t video_bench_finish_ns(void) { return bench_finish_ns; }
 void video_bench_reset(void) { bench_finish_ns = 0; }

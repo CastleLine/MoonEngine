@@ -88,16 +88,16 @@ endif()
 if(ANDROID)
   add_library(SDL2::SDL2-static ALIAS SDL2)
 endif()
+
+endif()
 # Tests and probes were written against the Windows CRT and call _putenv_s() unguarded.
 # On non-Windows the shim maps that name onto the POSIX call (see the header: an empty
 # value must REMOVE the variable, as MSVC does). Placed after the FetchContent calls so
-# it applies to this project's targets only, never to SDL2/miniz.
+# it applies to this project's targets only, never to SDL2/miniz. Outside the SDL
+# branch on purpose: the Switch build needs the same shim (libnx has no getpid/_exit).
 if(NOT WIN32)
   add_compile_options(-include "${CMAKE_SOURCE_DIR}/src/platform/common/msvc_compat.h")
 endif()
-
-endif()
-
 if(NINTENDO_SWITCH)
   set(MOON_SWITCH_RENDERER "deko3d" CACHE STRING "Switch renderer: deko3d or mesa")
   set_property(CACHE MOON_SWITCH_RENDERER PROPERTY STRINGS deko3d mesa)
@@ -278,7 +278,7 @@ else()
   set(MOON_GRAPHICS_SOURCES src/platform/sdl/video_gl.c src/platform/sdl/gl.c
     src/platform/sdl/render3d.c src/platform/sdl/switch_render.c ${MOON_FSR_SOURCES})
 endif()
-add_library(moon_platform_sdl STATIC src/platform/sdl/music_override.c src/platform/sdl/plat_sdl.c src/platform/sdl/moon_pref.c src/platform/sdl/pad_sdl.c ${MOON_GRAPHICS_SOURCES}
+add_library(moon_platform_sdl STATIC src/platform/sdl/music_override.c src/platform/sdl/plat_sdl.c src/platform/sdl/moon_pref.c src/platform/sdl/pad_sdl.c src/platform/sdl/frame_profile.c ${MOON_GRAPHICS_SOURCES}
   src/platform/sdl/movie.c src/platform/sdl/showroom.c
   src/platform/sdl/screen_setting.c
   src/platform/sdl/car_model.c src/platform/sdl/race_view.c src/platform/sdl/race_lights.c src/platform/sdl/license_scene.c

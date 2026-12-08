@@ -2299,7 +2299,9 @@ void video_settings_attach(video_settings *s, menu *m)
         /* row 41 of the list is Shadow Filter, kept after the Tweaks rows 41..55 */
         const int at = i < 41 ? i : i == 41 ? 57 : i == 42 ? 58 : 59;
         if (!names[i]) {
+#ifndef __SWITCH__
             s->rows[at] = NULL;
+#endif
             s->choices[at] = NULL;
             continue;
         }

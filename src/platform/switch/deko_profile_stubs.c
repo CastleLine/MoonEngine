@@ -23,6 +23,14 @@ uint64_t video_frame_work_ns(void)
 {
     return 0;
 }
+uint64_t video_frame_wait_ns(void)
+{
+    return 0;
+}
+uint64_t video_frame_present_ns(void)
+{
+    return 0;
+}
 void video_set_speed_post(int blur, int amount, int vignette)
 {
     (void)blur;
