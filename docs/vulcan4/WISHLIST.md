@@ -265,6 +265,24 @@ ultimate racing sim"* — is registered there: the logger, the race engineer, an
   - torque/redline ×2: top **104.9**, below baseline; the scale requirement failed. The lab rolling start prevents a 0-100/400 m standing measurement; the normal player standing run stopped at 82.5 km/h.
   - Slice 2 queue: AI estimates, BoP, HUD tach, gearbox auto-shift, engine sound bank, results/save.
   - **SLICE 2 WALL 2026-12-07:** persistence stopped at the scale gate. ×2 torque requests 73532 but the 0..65535 clamp delivers 65535 (10.9% cut); redline 8400→16800, yet 120 s top is 104.7 vs 124.6 baseline (max rpm 7169 vs 7945). Torque/rev are not the limiter; no build file/save/UI was added.
+  - **SLICE 2 WALL RETRACTED 2026-12-08 (measured):** that wall was an instrument bug, not a physics limit.
+    `torque_nm[]` is 24 **floats** at `engine+0x6c` (`engine.h`); the lab read and scaled them in 2-byte
+    steps, so every scale wrote garbage into the middle of the curve and the car could not move at all
+    (rpm idle 799, 0 km/h, 85 s). Real numbers with the fixed trace: R34 = **474.3 N·m @ 461 rad/s**,
+    kei `ka_01` = 104.9 N·m @ 7000 rpm, and the field donor used on 2026-12-07 is 29.4 N·m @ 9000 rpm —
+    i.e. the "strongest in the field" claim came from the same corrupt read. There is **no 65535 ceiling**
+    on torque because torque is float; HP scaling is open again.
+  - **Course matters more than anything else for a top-speed claim.** Tsukuba autopilot tops out at
+    **82.5 km/h** for the R34 (corner-limited); High Speed Ring reaches **142.7 km/h @ 8644 rpm** on the
+    same build. Any future top-speed number must name the course.
+  - **Gearbox travels with the engine (2026-12-08):** a swap now also copies the donor's ratio tables
+    (`PARAMS_DRIVE + DRIVE_RATIOS`, 0x48 bytes), gear count and shift/clutch rpm. Measured on the kei with
+    the weak 9000 rpm donor: engine only **68.9 km/h**, engine + gears **80.3 km/h** (stock kei 87.2) —
+    correct, the donor is simply weaker. The captain's call: the gearbox is a **paid extra**, not free.
+  - **AI will not use extra power (measured):** with 1.7x torque the autopilot holds **thr 0.17** at
+    5478 rpm, so a straight-line gain never appears; `MOON_LAB_FULL_THROTTLE=1` now holds the player flat
+    out for real engine measurements. `throttle_hold()` (`ai.c:752`) is the call site that must learn about
+    a tuned engine.
   4. **Reversible and save-safe by construction.** Record the swap so it can be undone; never rewrite the
      game's own save fields (`G6.0a`/`G6.3` carry the same rule).
 - **Fence (`G7.0`):** engine sounds come from the user's own disc, or from audio we synthesise ourselves. We

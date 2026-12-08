@@ -3090,6 +3090,29 @@ static int studio_saved_car(const char *saves, gt4_vol *vol, char code[96], int 
         car = ah_as_obj(ah_array_get(ah_as_obj(cars, AO_ARRAY), (int)ah_num(index)), AO_MODULE);
     int found = car && ah_get_member(vm, car, "car_code", &label) && ah_cstr(label) &&
                 *ah_cstr(label) && strlen(ah_cstr(label)) < 96;
+    if (getenv("MOON_GARAGE_DUMP")) {
+        /* lab: what does this save actually own, and which slots carry a swap */
+        if (ah_get_member(vm, game, "garage", &garage) &&
+            ah_get_member(vm, ah_as_obj(garage, AO_MODULE), "cars", &cars) &&
+            ah_as_obj(cars, AO_ARRAY)) {
+            int n = ah_array_size(ah_as_obj(cars, AO_ARRAY));
+            fprintf(stderr, "garage: %d cars, riding %d\n", n, (int)ah_num(index));
+            for (int i = 0; i < n; i++) {
+                ah_obj *c = ah_as_obj(ah_array_get(ah_as_obj(cars, AO_ARRAY), i), AO_MODULE);
+                ah_val code, gi;
+                const char *name = "";
+                int slot = i;
+                if (c && ah_get_member(vm, c, "car_code", &code) && ah_cstr(code))
+                    name = ah_cstr(code);
+                if (c && ah_get_member(vm, c, "garage_index", &gi) && gi.t != AV_NIL)
+                    slot = (int)ah_num(gi);
+                uint64_t donor = 0;
+                fprintf(stderr, "garage: [%d] slot %d %s%s\n", i, slot, name,
+                        moon_engine_swap_get(slot, &donor) ? "  <SWAPPED>" : "");
+            }
+        } else
+            fprintf(stderr, "garage: this save has no garage\n");
+    }
     {
         ah_val name, money;
         int cars_n = ah_get_member(vm, game, "garage", &garage) &&
