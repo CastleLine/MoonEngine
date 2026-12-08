@@ -6,6 +6,7 @@
    is 0x40 bytes of guest memory for the controller's driver command. */
 #include "car.h"
 #include "fields_conductor.h"
+#include "race_run.h"
 
 #define K(bits) gt4_f32(bits)
 
