@@ -3566,12 +3566,47 @@ static void phantom_traffic_dump(gt4_race_run *r)
     }
 }
 
+#define RATE_REC 0x01d00000u  /* the record, the parameters at +0x600 (0x1800) */
+#define RATE_GAR 0x01d02000u  /* the garage entry (0x680) */
+#define RATE_WEAR 0x01d02800u /* no wear (func_003433E8) */
+#define RATE_BUF 0x01d03000u
+#define RATE_RACE 0x006203c8u /* D_006203C8: the settings func_00364868 passes */
+
 /* Lab engine swap: one player-only transplant, applied after the race is
    built and before the physics step. No save/UI/credits. */
 static int engine_req_donor = -1;
 static float engine_req_scale = 1.f;
 static int engine_req_redline = 0;
+static uint64_t engine_req_donor_key;
 static int engine_applied;
+void gt4_race_run_engine_donor_key(uint64_t key)
+{
+    engine_req_donor_key = key;
+    engine_applied = 0;
+}
+/* Build a full parameter block for any car on the disc from its key, using the
+   same pipeline the grid's ratings use. Lab only. */
+static int build_donor_params(const gt4_specdb_src *db, uint64_t key, uint32_t *out)
+{
+    /* Its own scratch: the ratings' block (0x01d00000) is live during a race, and
+       borrowing it killed the whole field (0 rpm, car never moved). */
+    enum { DONOR_REC = 0x01e40000, DONOR_GAR = 0x01e41900, DONOR_WEAR = 0x01e42000,
+           DONOR_BUF = 0x01e43000, DONOR_SCRATCH = 0x01e44000 };
+    memset(gt4_ptr(DONOR_GAR), 0, 0x680);
+    memset(gt4_ptr(DONOR_SCRATCH), 0, 0x680);
+    if (!gt4_garage_new(DONOR_GAR, key, db, DONOR_SCRATCH))
+        return 0;
+    memset(gt4_ptr(DONOR_WEAR), 0, 0x20);
+    GT4_U8(DONOR_WEAR + 0x14) = 1;
+    gt4_surface_bumps(0);
+    memset(gt4_ptr(DONOR_REC), 0, 0x1800);
+    gt4_car_record(DONOR_REC, DONOR_GAR, 0, db);
+    gt4_orig_t0 = RATE_RACE;
+    gt4_orig_t1 = DONOR_WEAR;
+    gt4_car_params(DONOR_REC + 0x600, DONOR_REC, 0, 0, RATE_RACE, DONOR_WEAR, DONOR_BUF);
+    *out = DONOR_REC + 0x600;
+    return 1;
+}
 void gt4_race_run_engine_request(int donor, float scale, int redline)
 {
     engine_req_donor = donor;
@@ -3583,8 +3618,9 @@ void gt4_race_run_engine_apply(gt4_race_run *r)
 {
     uint32_t pc, dc, pe, de, psetup, dsetup;
     int donor;
-    if (!r || engine_applied || (engine_req_donor < 0 && engine_req_scale == 1.f &&
-                                 engine_req_redline == 0))
+    if (!r || engine_applied ||
+        (engine_req_donor < 0 && engine_req_scale == 1.f && engine_req_redline == 0 &&
+         engine_req_donor_key == 0))
         return;
     engine_applied = 1;
     pc = gt4_race_run_car(r, 0);
@@ -3618,6 +3654,25 @@ void gt4_race_run_engine_apply(gt4_race_run *r)
                     (unsigned long long)((uint64_t)GT4_U32(psetup + 0x38) |
                                          (uint64_t)GT4_U32(psetup + 0x3c) << 32));
         }
+    }
+    if (engine_req_donor_key) {
+        uint32_t dp = 0;
+        if (build_donor_params(&r->db, engine_req_donor_key, &dp)) {
+            uint32_t pp = GT4_U32(pc + CAR_PARAMS);
+            uint32_t pd = pp + PARAMS_DRIVE, dd = dp + PARAMS_DRIVE;
+            memcpy(gt4_ptr(pp + PARAMS_ENGINE), gt4_ptr(dp + PARAMS_ENGINE), 0x100);
+            memcpy(gt4_ptr(pd + DRIVE_RATIOS), gt4_ptr(dd + DRIVE_RATIOS), 0x48);
+            GT4_U8(pd + 2) = GT4_U8(dd + 2);
+            GT4_U16(pd + DRIVE_CLUTCH_RPM) = GT4_U16(dd + DRIVE_CLUTCH_RPM);
+            GT4_U16(pd + 0x2e) = GT4_U16(dd + 0x2e);
+            psetup = entry_at[0] + 0x20;
+            GT4_U32(psetup + 0x38) = (uint32_t)(engine_req_donor_key & 0xffffffffu);
+            GT4_U32(psetup + 0x3c) = (uint32_t)(engine_req_donor_key >> 32);
+            fprintf(stderr, "engine: donor key=%016llx gears=%u\n",
+                    (unsigned long long)engine_req_donor_key, (unsigned)GT4_U8(pd + 2));
+        } else
+            fprintf(stderr, "engine: donor key=%016llx NOT FOUND\n",
+                    (unsigned long long)engine_req_donor_key);
     }
     {
         pe = GT4_U32(pc + CAR_PARAMS) + PARAMS_ENGINE;
@@ -3681,6 +3736,9 @@ int gt4_race_run_frame(gt4_race_run *r)
                     peak_k = k;
                 }
             }
+            fprintf(stderr, "engine: car=%d car_key=%016llx\n", i,
+                    (unsigned long long)((uint64_t)GT4_U32(setup) |
+                                         (uint64_t)GT4_U32(setup + 4) << 32));
             fprintf(stderr,
                     "engine: car=%d key=%016llx redline=%.0f tq_peak=%.1f@%.0f tq_points=%d "
                     "sound=%u\n",
@@ -4532,12 +4590,6 @@ int gt4_race_run_gear_range(const gt4_race_run *r, int i, int *gear, int *lo, in
 }
 
 /* ------------------------------------------------ the cars' ratings */
-
-#define RATE_REC 0x01d00000u  /* the record, the parameters at +0x600 (0x1800) */
-#define RATE_GAR 0x01d02000u  /* the garage entry (0x680) */
-#define RATE_WEAR 0x01d02800u /* no wear (func_003433E8) */
-#define RATE_BUF 0x01d03000u
-#define RATE_RACE 0x006203c8u /* D_006203C8: the settings func_00364868 passes */
 
 /* per car: its rating, and what the quick menu's grid shows: the engine
    summary's peak power (PS, truncated) and the weight (kg, the parameters'

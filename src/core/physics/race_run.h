@@ -146,6 +146,8 @@ typedef struct gt4_race_run gt4_race_run;
 void gt4_race_run_ai_craft(gt4_race_run *r);
 void gt4_phantom_sight(uint32_t conductor);
 void gt4_race_run_engine_request(int donor, float scale, int redline);
+/* Lab: take the engine (and gearing) from any car key on the disc, not from a grid slot. */
+void gt4_race_run_engine_donor_key(uint64_t key);
 void gt4_race_run_engine_apply(gt4_race_run *r);
 void gt4_lab_watch_config(int car, int hz, const char *csv);
 void gt4_lab_ring_add(const char *line);
