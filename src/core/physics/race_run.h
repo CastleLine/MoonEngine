@@ -148,6 +148,7 @@ void gt4_phantom_sight(uint32_t conductor);
 void gt4_race_run_engine_request(int donor, float scale, int redline);
 /* Lab: take the engine (and gearing) from any car key on the disc, not from a grid slot. */
 void gt4_race_run_engine_donor_key(uint64_t key);
+void gt4_race_run_engine_donor_label(const char *label);
 /* the donor's own garage entry / car key while a swap is active, else 0 */
 uint32_t gt4_race_run_engine_donor_garage(void);
 uint64_t gt4_race_run_engine_donor_car(void);

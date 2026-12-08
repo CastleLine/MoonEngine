@@ -28,6 +28,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Lab engine swap state (file scope: the disc is open before the swap runs). */
+static int engine_req_donor = -1;
+static float engine_req_scale = 1.f;
+static int engine_req_redline = 0;
+static uint64_t engine_req_donor_key;
+static char engine_req_donor_label[32];
+static int engine_applied;
+
 #define RAM_SIZE 0x02000000u
 #define CORE_MAGIC 0x176265b3u
 #define CORE_RECORDS 0x12cu
@@ -954,6 +962,21 @@ gt4_race_run *gt4_race_run_open(const char *disc, const gt4_race_desc *d, char *
     if (!load_image(r->ram, disc, msg, len))
         goto fail;
     r->vol = gt4_vol_open(disc, &err);
+    /* --engine-donor <name>: resolve the disc's own car label to its key here,
+       the one place that has the disc open before the race is built. */
+    if (r->vol && engine_req_donor_label[0]) {
+        size_t n = 0;
+        uint8_t *tab = gt4_vol_read(r->vol, "/specdb/GT4_US2560/GENERIC_CAR.idi", &n);
+        uint32_t id = 0;
+        if (tab && gt4_specdb_label(tab, n, engine_req_donor_label, &id)) {
+            engine_req_donor_key = id;
+            fprintf(stderr, "engine: donor name '%s' -> car %u\n", engine_req_donor_label, id);
+        } else {
+            fprintf(stderr, "engine: donor name '%s' is not on this disc\n",
+                    engine_req_donor_label);
+        }
+        free(tab);
+    }
     if (!r->vol) {
         snprintf(msg, len, "disc: %s", err ? err : "cannot open");
         goto fail;
@@ -3574,11 +3597,6 @@ static void phantom_traffic_dump(gt4_race_run *r)
 
 /* Lab engine swap: one player-only transplant, applied after the race is
    built and before the physics step. No save/UI/credits. */
-static int engine_req_donor = -1;
-static float engine_req_scale = 1.f;
-static int engine_req_redline = 0;
-static uint64_t engine_req_donor_key;
-static int engine_applied;
 
 /* Where the donor's own garage entry lives, and what the swap was, so the audio
    layer can open the donor's engine bank (label + soundNum) for that one car. */
@@ -3595,8 +3613,15 @@ uint64_t gt4_race_run_engine_donor_car(void)
 {
     return engine_swap_active ? engine_swap_car : 0;
 }
+void gt4_race_run_engine_donor_label(const char *label)
+{
+    snprintf(engine_req_donor_label, sizeof engine_req_donor_label, "%s", label ? label : "");
+    engine_req_donor_key = 0;
+    engine_applied = 0;
+}
 void gt4_race_run_engine_donor_key(uint64_t key)
 {
+    engine_req_donor_label[0] = 0;
     engine_req_donor_key = key;
     engine_applied = 0;
 }

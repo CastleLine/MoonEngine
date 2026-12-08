@@ -5031,11 +5031,17 @@ int main(int argc, char **argv)
             gt4_race_run_engine_donor_key((uint64_t)k);
             continue;
         }
+        if (!strcmp(argv[i], "--engine-donor")) {
+            if (++i >= argc || !argv[i][0])
+                return 2;
+            gt4_race_run_engine_donor_label(argv[i]);
+            continue;
+        }
         if (!strcmp(argv[i], "--lab-list")) {
             printf("tests: ai craft phantom engine chime replay\n");
             printf("camera: --ai-lab --ai-lab-all <mode> --ai-lab-hero <mode> --ai-lab-watch <car> --cam-top <h>\n");
             printf("engine: --engine-swap <n> --engine-scale <m> --engine-redline <rpm> "
-                   "--engine-donor-key <hex>\n");
+                   "--engine-donor-key <hex> --engine-donor <car name>\n");
             printf("traces: MOON_AI_LAB_TRACE MOON_CRAFT_LOG MOON_PHANTOM_POS_TRACE MOON_PHANTOM_SEE "
                    "MOON_ENGINE_TRACE MOON_ENGINE_ACCEL_TRACE MOON_LAP_CHIME_TRACE\n");
             printf("lab tools: --lab-watch <car|all> --lab-watch-hz <n> --lab-watch-csv <file> "
