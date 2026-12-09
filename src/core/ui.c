@@ -2438,10 +2438,10 @@ static void card_scale_tree(ui_widget *w,float scale,card_geometry *saved,int *c
     for(int i=0;i<w->nkids;i++) card_scale_tree(w->kids[i],scale,saved,count);
 }
 
-/* R1: the garage power cell (row TextFace item0) carries the swap cog after
-   its digits. Reserve the badge's space in the authored cell, then measure the
-   string with the same metrics draw_text_face uses. No swap -> caller draws
-   the untouched text. */
+/* R1/R2: the garage power cell (row TextFace item0) carries the swap cog
+   after its digits. The text keeps its authored position and alignment; the
+   badge follows it and shrinks only when the cell has no room. No swap ->
+   caller draws the untouched text. */
 static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_rect clip)
 {
     if (!w->name || strcmp(w->name, "item0") || w->garage_slot < 0 || !garage_swap_lookup ||
@@ -2452,10 +2452,9 @@ static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_re
     if (!text || !*text || !ft || !ft->tex)
         return 0;
     float bw = 24.f * w->scale_x, bh = 24.f * w->scale_y, gap = 4.f;
-    if (bw <= 0 || bh <= 0 || f.w <= bw + gap)
+    if (bw <= 0 || bh <= 0)
         return 0;
     frame tf = f;
-    tf.w -= bw + gap;
     int align = (int)mp_number(w->src, "align", 1);
     if (w->has_runtime_align)
         align = w->runtime_align;
@@ -2471,15 +2470,16 @@ static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_re
     float right_limit = f.x + f.w;
     const ui_widget *driven = w->parent ? ui_widget_child(w->parent, "item1") : NULL;
     if (driven && driven->x > w->x)
-        right_limit = fminf(right_limit, f.x - w->x + driven->x);
+        right_limit = f.x - w->x + driven->x;
     if (clip.on)
         right_limit = fminf(right_limit, clip.x + clip.w);
     if (bx + bw > right_limit) {
-        bx = right_limit - bw;
-        if (bx < text_right + 1.f) {
-            bx = text_right + 1.f;
-            bw = right_limit - bx;
-        }
+        /* No room: keep the digits where they are and shrink the badge. */
+        float scale = (right_limit - bx) / bw;
+        if (scale <= 0.05f)
+            return 0;
+        bw *= scale;
+        bh *= scale;
     }
     if (bw <= 0 || bx < text_right)
         return 0;
