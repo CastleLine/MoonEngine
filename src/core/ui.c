@@ -2438,6 +2438,61 @@ static void card_scale_tree(ui_widget *w,float scale,card_geometry *saved,int *c
     for(int i=0;i<w->nkids;i++) card_scale_tree(w->kids[i],scale,saved,count);
 }
 
+/* R1: the garage power cell (row TextFace item0) carries the swap cog after
+   its digits. Reserve the badge's space in the authored cell, then measure the
+   string with the same metrics draw_text_face uses. No swap -> caller draws
+   the untouched text. */
+static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_rect clip)
+{
+    if (!w->name || strcmp(w->name, "item0") || w->garage_slot < 0 || !garage_swap_lookup ||
+        !garage_swap_lookup(garage_swap_user, w->garage_slot))
+        return 0;
+    const char *text = ui_widget_text(p, w);
+    ui_font *ft = font(p, text_font(w));
+    if (!text || !*text || !ft || !ft->tex)
+        return 0;
+    float bw = 24.f * w->scale_x, bh = 24.f * w->scale_y, gap = 4.f;
+    if (bw <= 0 || bh <= 0 || f.w <= bw + gap)
+        return 0;
+    frame tf = f;
+    tf.w -= bw + gap;
+    int align = (int)mp_number(w->src, "align", 1);
+    if (w->has_runtime_align)
+        align = w->runtime_align;
+    int horizontal = align % 3;
+    float width = original_text(p)
+                      ? original_line_width(p, &ft->face, text, w->scale_x, text_left(p, w))
+                      : rich_line_width(p, &ft->face, text, w->letter_spacing) * w->scale_x;
+    float tx = tf.x + (horizontal == 1   ? (tf.w - width) * .5f
+                       : horizontal == 2 ? tf.w - width
+                                         : 0);
+    float text_right = tx + width;
+    float bx = text_right + gap;
+    float right_limit = f.x + f.w;
+    const ui_widget *driven = w->parent ? ui_widget_child(w->parent, "item1") : NULL;
+    if (driven && driven->x > w->x)
+        right_limit = fminf(right_limit, f.x - w->x + driven->x);
+    if (clip.on)
+        right_limit = fminf(right_limit, clip.x + clip.w);
+    if (bx + bw > right_limit) {
+        bx = right_limit - bw;
+        if (bx < text_right + 1.f) {
+            bx = text_right + 1.f;
+            bw = right_limit - bx;
+        }
+    }
+    if (bw <= 0 || bx < text_right)
+        return 0;
+    draw_text(p, w, tf);
+    uint8_t tint[4][4] = {{255, 255, 255, 255},
+                          {255, 255, 255, 255},
+                          {255, 255, 255, 255},
+                          {255, 255, 255, 255}};
+    apply_alpha(tint, f.alpha);
+    draw_image(p, w->root, UI_GARAGE_SWAP_BADGE, bx, f.y + f.h * .5f - bh * .5f, bw, bh, tint);
+    return 1;
+}
+
 static void draw_widget(ui_project *p, const ui_widget *w, frame parent, clip_rect clip, int *drawn,
                         int *skipped)
 {
@@ -2702,14 +2757,16 @@ static void draw_widget(ui_project *p, const ui_widget *w, frame parent, clip_re
         /* 00247448 +0xD8..+0x114 installs the face's authored scissor. */
         if (!strncmp(p->name, "quick-", 6))
             set_clip(clip_to(clip, f));
-        float feedback=pointer_feedback_amount(p,w);
-        if(feedback>0) {
-            ui_widget text=*w;
-            text.hint_text=text.hint_source=NULL;
-            text.scale_x*=1+.025f*feedback;text.scale_y*=1+.025f*feedback;
-            draw_text(p,&text,f);
-            free(text.hint_text);free(text.hint_source);
-        } else draw_text(p, w, f);
+        if (!draw_garage_power(p, w, f, clip)) {
+            float feedback=pointer_feedback_amount(p,w);
+            if(feedback>0) {
+                ui_widget text=*w;
+                text.hint_text=text.hint_source=NULL;
+                text.scale_x*=1+.025f*feedback;text.scale_y*=1+.025f*feedback;
+                draw_text(p,&text,f);
+                free(text.hint_text);free(text.hint_source);
+            } else draw_text(p, w, f);
+        }
         set_clip(clip);
         (*drawn)++;
     } else if (!strcmp(type, "InputTextFace")) {
@@ -2811,18 +2868,23 @@ static void draw_widget(ui_project *p, const ui_widget *w, frame parent, clip_re
             (*drawn)++;
         } else
             (*skipped)++;
-        if (w->garage_slot >= 0 && garage_swap_lookup &&
-            garage_swap_lookup(garage_swap_user, w->garage_slot)) {
-            /* The authored icon column is the chip's column: centre the cog on
-               it, in virtual 640x480 units like every other menu face. */
-            float side = 24.f, cx = f.x + f.w * .5f, cy = f.y + f.h * .5f;
-            uint8_t tint[4][4] = {{255, 255, 255, 255},
-                                  {255, 255, 255, 255},
-                                  {255, 255, 255, 255},
-                                  {255, 255, 255, 255}};
-            apply_alpha(tint, f.alpha);
-            draw_image(p, root, UI_GARAGE_SWAP_BADGE, cx - side * .5f, cy - side * .5f, side, side,
-                       tint);
+        if (w->garage_slot >= 0 && garage_swap_lookup) {
+            /* R1: the row's tagged item0 TextFace owns the badge; this chip
+               fallback only covers a row without that cell. */
+            const ui_widget *power = w->parent ? ui_widget_child(w->parent, "item0") : NULL;
+            int text_badge = power && power->garage_slot >= 0;
+            if (!text_badge && garage_swap_lookup(garage_swap_user, w->garage_slot)) {
+                /* The authored icon column is the chip's column: centre the cog
+                   on it, in virtual 640x480 units like every other menu face. */
+                float side = 24.f, cx = f.x + f.w * .5f, cy = f.y + f.h * .5f;
+                uint8_t tint[4][4] = {{255, 255, 255, 255},
+                                      {255, 255, 255, 255},
+                                      {255, 255, 255, 255},
+                                      {255, 255, 255, 255}};
+                apply_alpha(tint, f.alpha);
+                draw_image(p, root, UI_GARAGE_SWAP_BADGE, cx - side * .5f, cy - side * .5f, side,
+                           side, tint);
+            }
         }
         if(w->chip_kind) draw_paint_hover(p,w,f,clip);
     } else if (!strcmp(type, "ColorFace")) {

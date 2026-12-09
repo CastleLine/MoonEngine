@@ -196,6 +196,11 @@ static int nat_chip_set_data(ah_vm *vm, ah_obj *self, void *d, int argc, const a
         w->chip_kind = 0;
         w->chip_band_count = 0;
         w->garage_slot = slot;
+        /* The row's power cell is the sibling TextFace named item0. Tag it
+           with the same owned slot so the badge draws after its digits. */
+        ui_widget *power = w->parent ? ui_widget_child(w->parent, "item0") : NULL;
+        if (power)
+            power->garage_slot = slot;
     }
     if (w && i >= 0 && i < n) {
         w->chip_kind = paints[i].kind;
