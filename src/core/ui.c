@@ -2438,10 +2438,10 @@ static void card_scale_tree(ui_widget *w,float scale,card_geometry *saved,int *c
     for(int i=0;i<w->nkids;i++) card_scale_tree(w->kids[i],scale,saved,count);
 }
 
-/* R1/R2: the garage power cell (row TextFace item0) carries the swap cog
+/* R1/R2/R3: the garage power cell (row TextFace item0) carries the swap cog
    after its digits. The text keeps its authored position and alignment; the
-   badge follows it and shrinks only when the cell has no room. No swap ->
-   caller draws the untouched text. */
+   badge follows it at full size and is limited only by the Driven values'
+   own glyph edge and a genuinely smaller clip. No swap -> untouched text. */
 static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_rect clip)
 {
     if (!w->name || strcmp(w->name, "item0") || w->garage_slot < 0 || !garage_swap_lookup ||
@@ -2467,17 +2467,39 @@ static int draw_garage_power(ui_project *p, const ui_widget *w, frame f, clip_re
                                          : 0);
     float text_right = tx + width;
     float bx = text_right + gap;
-    float right_limit = f.x + f.w;
-    const ui_widget *driven = w->parent ? ui_widget_child(w->parent, "item1") : NULL;
-    if (driven && driven->x > w->x)
-        right_limit = f.x - w->x + driven->x;
+    /* Same virtual space as the text frame: the row's item1 offset converted
+       from relative to absolute, then its own right-aligned text's left edge. */
+    float right_limit = 640.f;
     if (clip.on)
         right_limit = fminf(right_limit, clip.x + clip.w);
+    const ui_widget *driven = w->parent ? ui_widget_child(w->parent, "item1") : NULL;
+    if (driven) {
+        float dfx = f.x - w->x + driven->x;
+        const char *dtext = ui_widget_text(p, driven);
+        ui_font *dft = font(p, text_font(driven));
+        float dleft = dfx;
+        if (dtext && *dtext && dft && dft->tex) {
+            int da = (int)mp_number(driven->src, "align", 1);
+            if (driven->has_runtime_align)
+                da = driven->runtime_align;
+            int dh = da % 3;
+            float dw = original_text(p)
+                           ? original_line_width(p, &dft->face, dtext, driven->scale_x,
+                                                 text_left(p, driven))
+                           : rich_line_width(p, &dft->face, dtext, driven->letter_spacing) *
+                                 driven->scale_x;
+            dleft = dfx + (dh == 1   ? (driven->w - dw) * .5f
+                           : dh == 2 ? driven->w - dw
+                                     : 0);
+        }
+        right_limit = fminf(right_limit, dleft - 4.f);
+    }
     if (bx + bw > right_limit) {
-        /* No room: keep the digits where they are and shrink the badge. */
-        float scale = (right_limit - bx) / bw;
-        if (scale <= 0.05f)
+        /* Shrink only within the recipe's minimum; never draw a sliver. */
+        float available = right_limit - bx;
+        if (available < 16.f)
             return 0;
+        float scale = available / bw;
         bw *= scale;
         bh *= scale;
     }
