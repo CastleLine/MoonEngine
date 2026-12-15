@@ -321,3 +321,82 @@ run-to-run); **0 differing pixels outside the minimap across the frame**. Pre-ra
 but is very slow in software (65 s, asset timeout warnings); Linux `MoonEngine` builds clean.
 
 Not verified: Windows/Switch/Android runtime, other fields/frames, `sun_rays=2`.
+
+## R5 — per-pass table, daylight sky overdraw cut (2026-12-15)
+
+R4 baseline measured again before R5 on Tofu (400-frame race bench, 2560x1440, Vulkan, Enhanced):
+
+```
+vk pass: gpu_ms_per_frame: scene=7.610 sky=1.603 sheen=0.670 car=2.924 car_shadow=0.185
+lamp_shadow=0.336 reflect=0.928 post=1.682 hud=0.326 blits=0.862 present=0.053 other=0.178
+sum=17.356
+```
+Plain 400-frame median **19.235 ms** (p10=19.156 p90=19.369; R4 commit reported 19.140).
+`MOON_VK_STATS=1` adds ~1.2 ms on top of the plain bench (`median=20.122` this run; 430
+frames, counters reset at bench start).
+
+### Accepted (visual-identical)
+
+1. **Daylight sky below the horizon is discarded.** The race sky dome is a full-screen mesh
+   drawn first; `sceneSky()` only takes the baked-cloud fast map for `ray.y>.015`, so every
+   below-horizon sky fragment ran the full 8x4-sample atmosphere integrator (and cloud
+   fallback) only to be painted over by the far/world sets. In the shared material fragment
+   for `u_daylight==2` (the race sky mesh; guarded off on Switch/Android) fragments with
+   `normalize(v_material_ray).y<=.015` now discard. Frozen-race pixel compare: **0 px changed
+   outside the minimap blink dot**. `sky` 1.603 -> 0.56 ms.
+2. **The daylight sky writes no depth; the depth clear after it is dropped.** For
+   `view->daylight>=2` (race sky `s.daylight=2` and the six reflection `env_sky` faces
+   `s.daylight=3`) `set_depth` disables depth writes, and the `r3d_clear_depth()` that used to
+   follow the dome (in `race_view.c` race sky and `course_reflection`) is skipped because the
+   depth buffer still holds the frame/target clear. Authored (`s.daylight==0`) skies keep their
+   depth and clear. Frozen-race pixel compare: **0 px outside the blink dot**. `reflect`
+   0.928 -> 0.81 ms.
+
+### After (400-frame race bench, 2560x1440, Vulkan)
+
+```
+plain:  median=17.843 ms  p10=17.774 p90=17.933 min=17.602 max=18.111  (56.0 fps)
+stats:  median=19.013 ms  (MOON_VK_STATS=1)
+vk pass: gpu_ms_per_frame: scene=7.654 sky=0.562 sheen=0.676 car=2.941 car_shadow=0.210
+lamp_shadow=0.299 reflect=0.811 post=1.545 hud=0.331 blits=1.025 present=0.052 other=0.141
+sum=16.247
+```
+R4 -> R5: **19.235 -> 17.843 ms (-1.39 ms, 51.8 -> 56.0 fps; -1.30 ms vs R4's 19.140
+number)**. OpenGL bench: **33.100 ms** (200 frames; R4 34.477) — the shared sky change applies
+there too, no regression. Linux `MoonEngine` build exit 0.
+
+### Frozen-race pixel compare and pre-race
+
+Frozen race (`MOON_RACE_FREEZE_AT=1234 MOON_RACE_SIM_FRAME_AT=1234`, 1280x720 `--no-config`,
+Vulkan) R5 vs R4: **856 differing px, all inside the minimap player-dot bbox
+x=319..350, y=144..174**, max diff 38; **0 px outside** (same binary run-to-run varies there
+too because of `map_blink`). Pre-race shot (`arcade TopRoot --pre-race`, 640x480, Vulkan)
+renders exit 0 (378,667 / 378,621 B PNGs); its pre-grid is time-driven: same-binary run-to-run
+diff is 10,389 px (max 36), R5 vs R4 baseline 196,689 px (loading/animation phase), so it is
+not a deterministic pixel gate.
+
+### Rejected ideas (all tested, none committed)
+
+| idea | result |
+|---|---|
+| shared-material sky fast path before material/shadow chain | pixel-identical but sky only 1.603->1.516 and bench regressed 19.235->19.499 (register pressure for all materials) — rejected |
+| dedicated daylight-sky fragment program (no material/shadow/lamp code) | pixel-identical (0 outside minimap) but sky 0.621->0.558 noise, bench 18.308->18.311 — rejected |
+| shadow compare early return when alpha<=0 | exact but slower: scene 7.61->7.93, bench 19.235->19.590 (branch divergence) — rejected |
+| precomputed 32-entry GGX sample table (full c/s/phi, and c/s/phi with cos/sin runtime) | faster: car 2.916->2.55, bench 18.308->17.849; but **231-233 px changed outside minimap** (max diff 21-30) from GPU vs CPU trig/sqrt rounding — rejected (picture changes) |
+| `pow(1.-vh,5.)` / `pow(x,2.)` -> multiplies in modernShade | no measurable speed change (19.235->19.210 noise), rounding differs — rejected |
+| `ambientVisibility` sky early return reorder | exact, no measurable change (18.308->18.299 noise) — not kept |
+| lamp-shadow atlas 24|8 pack/gather | inspected: atlas is already RGBA8 depth24|opacity8; render is 0.30 ms and lamp sampling is small (car_lamps-off ablation ~0.07 ms) — not worth format change |
+| cloud-cache bake hold (`MOON_CLOUD_HOLD`) | sky unchanged (1.600 ms) over 120 frames: the key stays constant during the bench, bake is not the sky cost — not a lever |
+| post skip ablations (measurement only) | skip AO post 1.676->0.511, skip bloom 1.676->1.144, skip edgeAA 1.676->1.377; all change pixels, kept as remaining cost report |
+
+### Remaining cost (R5 report)
+
+`scene` 7.65 ms still owns the frame: most is the 16-tap/64-corner soft shadow filter
+(R4 interior fast path already took 1.1 ms). `car` 2.94 ms is 32-sample GGX reflection
+(~1.0 ms by `MOON_MEASURE_GGX_SAMPLES=0`) plus DATE copies (2.18 ms by `MOON_DATE_NOCOPY`);
+`post` 1.55 ms is bloom (25 taps) + AO (16 depth taps) + edge AA; `blits` 1.03 ms is DATE
+copies/final blits; `reflect` 0.81, `sheen` 0.68, `sky` 0.56, `hud` 0.33, `car_shadow` 0.21,
+`lamp_shadow` 0.30 ms. Reaching <=16.6 ms needs ~1.2 ms more; the concrete next levers are DATE
+without framebuffer copies (`VK_KHR_dynamic_rendering_local_read`, backend currently VkRenderPass)
+and a pixel-exact regrouping of the soft-shadow corner work, or a visual-identical bloom/AO
+rewrite. Not verified: Windows/Switch/Android runtime, other fields/frames, `sun_rays=2`.

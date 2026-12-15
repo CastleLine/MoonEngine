@@ -2746,7 +2746,8 @@ static void course_reflection(race_view *v, const float centre[3], const r3d_vie
 #endif
             memcpy(s.rot, turn, sizeof turn);
             r3d_draw(v->env_sky, &s);
-            r3d_clear_depth();
+            if (s.daylight < 2)
+                r3d_clear_depth();
         }
         f.cam[0] = centre[0];
         f.cam[1] = centre[1] + .8f;
@@ -3551,8 +3552,11 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
         /* The dome (some 40 m across) is behind everything: the distant
            set (+0x58, kilometres away, the hills on the horizon of
            the PCSX2 captures) draws over it. The original's way of
-           doing it is not read yet; the picture is the captures'. */
-        r3d_clear_depth();
+           doing it is not read yet; the picture is the captures'.
+           The daylight sky writes no depth, so that clear is only needed
+           for the authored (s.daylight==0) dome. */
+        if (s.daylight < 2)
+            r3d_clear_depth();
     }
     moon_vk_gpu_mark("sky_end");
     if (!rv_env("MOON_SKIP_FAR"))

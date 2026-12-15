@@ -458,6 +458,11 @@ static const char *fs =
     "  vec2 dx=dFdx(v_uv*u_texsize),dy=dFdy(v_uv*u_texsize); float lod=log2(max(max(length(dx),length(dy)),1e-8));\n"
 #endif
     "  if(u_mirror==1 && v_floor<0.) discard; vec4 t=vec4(1.); float ta=128.;\n"
+#if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
+    /* Daylight sky below the horizon is the horizon haze and is behind the
+       far/world sets in the race view; skip its full atmosphere fallback. */
+    "  if(u_daylight==2){ if(normalize(v_material_ray).y<=.015) discard; }\n"
+#endif
     "  if(MOON_HAS_TEX==1){\n"
 #if defined(__SWITCH__) || defined(MOON_SWITCH_RENDER_TEST)
     /* Base-only simple wrapping can use the hardware's bilinear sample.
@@ -2868,7 +2873,7 @@ static void draw_mesh(r3d_mesh *mesh, const r3d_view *view, const r3d_lights *li
                 set_blend(g);
                 /* pass 1: fragments passing the alpha test (all of them without a test) */
                 glUniform1i(U.pass, 1);
-                set_depth(s, s->depth_write);
+                set_depth(s, view->daylight >= 2 ? 0 : s->depth_write);
                 set_masks(s->color_mask, 1, 1);
                 /* the ghost's own see-through layers: their share of the colour
            (by the source alpha) scaled with it */
