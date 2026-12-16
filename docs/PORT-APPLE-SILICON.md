@@ -400,3 +400,90 @@ copies/final blits; `reflect` 0.81, `sheen` 0.68, `sky` 0.56, `hud` 0.33, `car_s
 without framebuffer copies (`VK_KHR_dynamic_rendering_local_read`, backend currently VkRenderPass)
 and a pixel-exact regrouping of the soft-shadow corner work, or a visual-identical bloom/AO
 rewrite. Not verified: Windows/Switch/Android runtime, other fields/frames, `sun_rays=2`.
+
+## R6 — DATE without copies/blits via dynamic rendering local read (2026-12-16)
+
+R5 state on Tofu was re-measured in this session before changing anything: the plain 400-frame race
+bench at 2560x1440 was **15.70–15.73 ms** (the R5 doc's 17.843 ms was another Tofu session; the A/B
+below is same-binary/same-session). `MOON_VK_DATE_PROBE=1` on Tofu:
+
+```
+vk date: raster_order=0 dynamic_local_read=1 dyn_ext=1 local_ext=1 dsr_ext=1
+         dyn_feature=1 local_feature=1 device=Apple M4
+```
+
+MoltenVK exposes `VK_KHR_dynamic_rendering`, `VK_KHR_dynamic_rendering_local_read` and
+`VK_KHR_depth_stencil_resolve` and reports the `dynamicRendering`/`dynamicRenderingLocalRead`
+features; `VK_EXT_rasterization_order_attachment_access` is absent (`raster_order=0`).
+
+### Accepted (visual-identical, gated extension + feature check)
+
+Dynamic rendering local read path in the Vulkan backend (`src/platform/sdl/vk_context.cpp`,
+`vk_pipeline.cpp`, `vk_commands.cpp`, `vk_internal.hpp`, `vk_render.h`, `render3d.c`):
+
+- Enable the three KHR device extensions and feature chain only when all three extensions and both
+  features are reported, `raster_order` is absent, and `MOON_VK_NO_LOCAL_READ` is unset. Device-creation
+  refusal falls back to the classic `VkRenderPass` + DATE-copy path. `moon_vk_framebuffer_fetch()`
+  now also reports local read, so `render3d.c` skips the 20 DATE blits/copies and compiles the
+  `subpassInput` fragment variant.
+- When active, all passes use `vkCmdBeginRenderingKHR`/`vkCmdEndRenderingKHR` with colour layout
+  `VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR`; pipelines use `VkPipelineRenderingCreateInfo` keyed by
+  the existing render-pass token formats; colour images get `INPUT_ATTACHMENT_BIT` usage; the input
+  attachment descriptor uses the same layout. `clear` begins a dynamic pass too.
+- Each DATE draw (`moon_vk_date_fetch(1)` from `date_target_binding`) inserts the required
+  framebuffer-local self-dependency (`COLOR_ATTACHMENT_OUTPUT_WRITE -> FRAGMENT_SHADER
+  INPUT_ATTACHMENT_READ`, `VK_DEPENDENCY_BY_REGION_BIT`) inside the still-open pass. Removing that
+  barrier is 0.6–0.7 ms faster but changes 8,619 px outside the minimap (max diff 141), so it stays.
+- `uniform()` now ignores `subpassInput` locations (they are not UBO members).
+
+### After (400-frame race bench, 2560x1440, Vulkan, Enhanced)
+
+```
+NEW (local read):       15.242 ms p10=15.123 p90=15.370  /  15.225 ms p10=15.104 p90=15.349
+FALLBACK (classic):     15.729 ms p10=15.636 p90=15.875  (MOON_VK_NO_LOCAL_READ=1)
+```
+
+Same-binary A/B: **15.729 -> 15.225 ms (-0.50 ms, ~3.2%)**. Gate `<=17.843 ms`: passes. Classic
+fallback bench `15.700/15.706` two runs earlier in the session agree. Frozen-race pixel compare
+(`MOON_RACE_FREEZE_AT=1234 MOON_RACE_SIM_FRAME_AT=1234`, 1280x720 `--no-config`, Vulkan, R5 baseline
+vs R6): **0 differing px outside the minimap dot**, 860 inside the time-driven `map_blink` bbox
+(319..350, 144..174), max diff 70; R6 run A vs run B = 0 px anywhere.
+
+Per-pass table (`MOON_VK_STATS=1`, 400 frames, filtered 400 bench frames). Instrumented median
+`16.703 ms` (new) / `16.856 ms` (classic fallback earlier same source). Per-pass attribution shifts
+between classic and dynamic passes (the per-pass sum is not the plain median):
+
+```
+new:      scene=6.290 sky=0.432 sheen=0.607 car=2.366 car_shadow=0.215 lamp_shadow=0.192
+          reflect=0.840 post=1.898 hud=0.321 blits=1.055 present=0.027 other=0.151 sum=14.395
+fallback: scene=6.284 sky=0.401 sheen=0.560 car=2.495 car_shadow=0.199 lamp_shadow=0.320
+          reflect=0.805 post=1.458 hud=0.365 blits=1.021 present=0.065 other=0.148 sum=14.121
+```
+
+`MOON_PASS_TRACE=1` (640x480): 37 passes / 28 full-screen -> 17 passes / 8 full-screen per frame
+(the 20 DATE pass breaks are gone); barrier counts still 10 clear/9 transfer/5 other.
+
+### Rejected / measured, not committed (all on Tofu unless noted)
+
+| candidate | result |
+|---|---|
+| local-read DATE without the BY_REGION barrier | 14.512 ms but **8,619 px changed outside minimap** (max 141) — required |
+| dynamic rendering still using DATE copies (`MOON_MEASURE_NO_DATE_FETCH=1`) | 15.801/15.817 vs classic copy 15.740/15.765 — dynamic rendering itself is not the missing cost |
+| soft-shadow race constants folded (`daylight>0`, 16-tap soft; upper bound for variant) | pixel-identical, 15.075 ms vs 15.15–15.22 noise; no reproducible win, variant keying not worth it |
+| AO `distance>=1.5` early skip (exact) | pixel-identical, 15.213 vs 15.116 — no win |
+| AO reassociation (cancel camera, distributed ray offset) | 15 px outside changed (max diff 1), 15.195 ms — rejected |
+| AO `texelFetch` instead of nearest `texture(z,...)` | pixel-identical, 15.194/15.211 vs 15.15–15.19 — no win |
+| AO axes computed once in vertex shader (flat varyings, GPU cos/sin) | 13 px outside changed (max diff 1), 15.791 ms — rejected |
+| AO-only post resolve shader when `rays==0` (remove volume/shaft code) | pixel-identical, 15.171 ms vs 15.15–15.19 — no win |
+| merge depth+alpha clears in `r3d_begin` (one clear) | pixel-identical, 15.181 vs 15.192 — no win, reverted |
+| GENERAL layout instead of `RENDERING_LOCAL_READ_KHR` (bench only) | 15.019/15.192 vs 15.220/15.233 noise; pixel gate not run — kept canonical layout |
+| R5's rejected ideas (shadow early alpha/vector math, GGX table, pow multiplies, sky shaders, etc.) | not re-run |
+
+### Verify
+
+- Linux `nice -n 10 cmake --build /home/or/moonengine/build-linux --target MoonEngine -j4` exit 0.
+- OpenGL bench (same command, `--renderer opengl --bench-frames 200`, 2560x1440): **28.474 ms**
+  (R5 doc 33.100 ms on a different Tofu session; no Vulkan-path change is used by OpenGL).
+- Frozen compare above: 0 px outside the minimap; pre-race shot not re-run (time-driven).
+- Not verified: Windows/Switch/Android runtime, validation layers, other fields/frames, `sun_rays>0`,
+  other drivers exposing local read (only gated + fallback code compiled here; Linux built, not run).

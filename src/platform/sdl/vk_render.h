@@ -28,6 +28,10 @@ void moon_vk_prepare_sampled(unsigned id);
 /* DATE texture barrier: bind the live colour target on a sampler unit (or
    -1 to release it). The draw splits the pass and transitions the target. */
 void moon_vk_bind_target_sampler(int unit);
+/* Dynamic-rendering local read: mark the DATE draw so the backend inserts
+   the framebuffer-local dependency before the fragment shader reads the
+   live colour attachment. */
+void moon_vk_date_fetch(int active);
 void moon_vk_render_low_latency(int enabled);
 /* MOON_VK_PROFILE_PASSES: GPU time per pass since the last reset, to stderr. */
 void moon_vk_render_pass_report(void);

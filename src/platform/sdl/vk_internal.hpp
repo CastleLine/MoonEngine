@@ -167,6 +167,11 @@ struct Context {
     /* DATE framebuffer fetch: the device exposes rasterization-order colour
        attachment access, so the colour attachment can be read in-shader. */
     bool raster_order = false, dynamic_local_read = false;
+    /* VK_KHR_dynamic_rendering + VK_KHR_dynamic_rendering_local_read path:
+       DATE reads the live colour attachment through an input attachment
+       (no copy/blit, one render pass). Gated on the device features; the
+       classic VkRenderPass path is kept as the fallback. */
+    bool dynamic_rendering = false, date_fetch_active = false;
     /* DATE texture barrier: the sampler unit that resolves to the draw
        target's sampled view instead of a texture object, or -1. */
     int target_sampler_unit = -1;
@@ -281,6 +286,8 @@ struct Context {
     void read(Image &image, int x, int y, int width, int height, GLenum format, void *pixels);
     VkSampler sampler(Image &image);
     VkRenderPass render_pass(VkFormat color, VkFormat depth, bool first = false);
+    bool pass_formats(VkRenderPass pass, VkFormat &color, VkFormat &depth);
+    void begin_rendering(Image &color, Image *depth, bool first, VkRenderPass pass);
     void blit(Image &source, Image &dest, int sx0, int sy0, int sx1, int sy1, int dx0, int dy0,
               int dx1, int dy1, bool linear, bool depth = false);
     VkDescriptorSet draw_descriptors(const Program &program, Image *input_attachment);

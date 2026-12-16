@@ -2243,7 +2243,8 @@ static void date_target_binding(int bind)
         if (bind)
             date_barriers++;
         moon_vk_bind_target_sampler(bind ? 1 : -1);
-    }
+    } else if (date_fetch)
+        moon_vk_date_fetch(bind);
 #else
     (void)bind;
 #endif

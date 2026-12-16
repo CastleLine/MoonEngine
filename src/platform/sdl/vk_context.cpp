@@ -181,7 +181,9 @@ std::shared_ptr<Image> Context::image(int w, int h, VkFormat format, int levels)
     info.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                  (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                         : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                              (raster_order ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0));
+                              ((raster_order || dynamic_local_read)
+                                   ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT
+                                   : 0));
     check(vkCreateImage(device, &info, nullptr, &im->handle), "vkCreateImage");
     if (texstats && (info.usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
         texstat_new_textures++;
@@ -242,6 +244,7 @@ void Context::begin()
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(command, &info), "vkBeginCommandBuffer");
     recording = true;
+    date_fetch_active = false;
     emitted = {};
     if (queries) {
         vkCmdResetQueryPool(command, queries, 0, 2);
@@ -580,6 +583,7 @@ static VkPipelineStageFlags layout_stage(VkImageLayout layout)
     case VK_IMAGE_LAYOUT_UNDEFINED:
         return VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
+    case VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR:
         return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
         return VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
@@ -603,6 +607,9 @@ static VkAccessFlags layout_access(VkImageLayout layout)
         return 0;
     case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
         return VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    case VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR:
+        return VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+               VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
     case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
         return VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -695,7 +702,10 @@ void Context::end_pass()
 {
     if (!pass_color)
         return;
-    vkCmdEndRenderPass(command);
+    if (dynamic_rendering)
+        vkCmdEndRenderingKHR(command);
+    else
+        vkCmdEndRenderPass(command);
     pass_color = pass_depth = VK_NULL_HANDLE;
 }
 size_t Context::reserve(size_t bytes, size_t alignment)
@@ -1324,7 +1334,13 @@ extern "C" int moon_vk_render_active(void)
 }
 extern "C" int moon_vk_framebuffer_fetch(void)
 {
-    return moon::active && moon::active->raster_order ? 1 : 0;
+    return moon::active && (moon::active->raster_order || moon::active->dynamic_local_read) ? 1
+                                                                                            : 0;
+}
+extern "C" void moon_vk_date_fetch(int active)
+{
+    if (moon::active)
+        moon::active->date_fetch_active = active != 0;
 }
 extern "C" void moon_vk_prepare_sampled(unsigned id)
 {
@@ -1468,34 +1484,62 @@ extern "C" int moon_vk_render_open(SDL_Window *window)
         std::vector<VkExtensionProperties> device_extensions(device_extension_count);
         vkEnumerateDeviceExtensionProperties(c.physical, nullptr, &device_extension_count,
                                              device_extensions.data());
-        bool raster_order_extension = false;
+        bool raster_order_extension = false, dynamic_extension = false,
+             local_read_extension = false, depth_resolve_extension = false;
         for (const auto &extension : device_extensions) {
             if (!strcmp(extension.extensionName,
                         VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME))
                 raster_order_extension = true;
+            if (!strcmp(extension.extensionName, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME))
+                dynamic_extension = true;
             if (!strcmp(extension.extensionName,
                         VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME))
-                c.dynamic_local_read = true;
+                local_read_extension = true;
+            if (!strcmp(extension.extensionName, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME))
+                depth_resolve_extension = true;
         }
-        if (raster_order_extension) {
-            VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT access{
-                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
-            VkPhysicalDeviceFeatures2 features2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-            features2.pNext = &access;
+        VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT access{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamic_features{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local_read_features{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR};
+        local_read_features.pNext = &dynamic_features;
+        dynamic_features.pNext = &access;
+        VkPhysicalDeviceFeatures2 features2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features2.pNext = &local_read_features;
+        if (raster_order_extension || local_read_extension) {
             if (have_properties2 && vkGetPhysicalDeviceFeatures2KHR)
                 vkGetPhysicalDeviceFeatures2KHR(c.physical, &features2);
             else if (vkGetPhysicalDeviceFeatures2)
                 vkGetPhysicalDeviceFeatures2(c.physical, &features2);
-            c.raster_order = access.rasterizationOrderColorAttachmentAccess == VK_TRUE;
         }
+        c.raster_order =
+            raster_order_extension &&
+            access.rasterizationOrderColorAttachmentAccess == VK_TRUE;
+        bool local_read_capability =
+            dynamic_extension && local_read_extension && depth_resolve_extension &&
+            dynamic_features.dynamicRendering == VK_TRUE &&
+            local_read_features.dynamicRenderingLocalRead == VK_TRUE &&
+            !getenv("MOON_VK_NO_LOCAL_READ");
         bool raster_order_capability = c.raster_order;
 #if defined(__ANDROID__)
         /* Android keeps the copy path: this work is scoped to the PC targets. */
         c.raster_order = false;
+        local_read_capability = false;
 #endif
+        /* Prefer the classic VkRenderPass rasterization-order fetch when the
+           device exposes it; otherwise use dynamic rendering local read. */
+        c.dynamic_local_read = local_read_capability && !c.raster_order;
         if (getenv("MOON_VK_COUNTS") || getenv("MOON_VK_DATE_PROBE"))
-            fprintf(stderr, "vk date: raster_order=%d dynamic_local_read=%d device=%s\n",
+            fprintf(stderr,
+                    "vk date: raster_order=%d dynamic_local_read=%d dyn_ext=%d local_ext=%d "
+                    "dsr_ext=%d dyn_feature=%d local_feature=%d device=%s\n",
                     raster_order_capability ? 1 : 0, c.dynamic_local_read ? 1 : 0,
+                    dynamic_extension ? 1 : 0, local_read_extension ? 1 : 0,
+                    depth_resolve_extension ? 1 : 0,
+                    dynamic_features.dynamicRendering == VK_TRUE ? 1 : 0,
+                    local_read_features.dynamicRenderingLocalRead == VK_TRUE ? 1 : 0,
                     c.properties.deviceName);
         float priority = 1;
         VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -1507,33 +1551,54 @@ extern "C" int moon_vk_render_open(SDL_Window *window)
         features.samplerAnisotropy = available.samplerAnisotropy;
         c.sampler_anisotropy = available.samplerAnisotropy != VK_FALSE;
         const char *swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-        const char *enabled_extensions[2] = {swapchain, nullptr};
+        const char *enabled_extensions[5] = {swapchain, nullptr, nullptr, nullptr, nullptr};
         unsigned enabled_extension_count = 1;
         VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT access_feature{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
         access_feature.rasterizationOrderColorAttachmentAccess = VK_TRUE;
+        VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamic_feature{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+        dynamic_feature.dynamicRendering = VK_TRUE;
+        VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local_read_feature{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR};
+        local_read_feature.dynamicRenderingLocalRead = VK_TRUE;
+        void *device_chain = nullptr;
+        if (c.raster_order) {
+            enabled_extensions[enabled_extension_count++] =
+                VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME;
+            device_chain = &access_feature;
+        } else if (c.dynamic_local_read) {
+            enabled_extensions[enabled_extension_count++] =
+                VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
+            enabled_extensions[enabled_extension_count++] =
+                VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME;
+            enabled_extensions[enabled_extension_count++] =
+                VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME;
+            local_read_feature.pNext = &dynamic_feature;
+            dynamic_feature.pNext = nullptr;
+            device_chain = &local_read_feature;
+        }
         VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         device.queueCreateInfoCount = 1;
         device.pQueueCreateInfos = &queue;
         device.pEnabledFeatures = &features;
-        if (c.raster_order) {
-            enabled_extensions[enabled_extension_count++] =
-                VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME;
-            device.pNext = &access_feature;
-        }
+        device.pNext = device_chain;
         device.enabledExtensionCount = enabled_extension_count;
         device.ppEnabledExtensionNames = enabled_extensions;
         VkResult device_created = vkCreateDevice(c.physical, &device, nullptr, &c.device);
-        if (device_created != VK_SUCCESS && c.raster_order) {
+        if (device_created != VK_SUCCESS && (c.raster_order || c.dynamic_local_read)) {
             /* The feature was reported but the device refused it: fall back to
-               the blit path rather than losing the renderer. */
+               the classic copy path rather than losing the renderer. */
             c.raster_order = false;
+            c.dynamic_local_read = false;
             device.pNext = nullptr;
             device.enabledExtensionCount = 1;
             device_created = vkCreateDevice(c.physical, &device, nullptr, &c.device);
-            fprintf(stderr, "vk date: rasterization-order access unavailable; copy path\n");
+            fprintf(stderr,
+                    "vk date: framebuffer-fetch/local-read unavailable; copy path\n");
         }
         check(device_created, "vkCreateDevice");
+        c.dynamic_rendering = c.dynamic_local_read;
         volkLoadDevice(c.device);
         vkGetDeviceQueue(c.device, c.family, 0, &c.queue);
         std::array<VkDescriptorSetLayoutBinding, 10> bindings{};
@@ -1545,7 +1610,7 @@ extern "C" int moon_vk_render_open(SDL_Window *window)
                                            : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         }
-        if (c.raster_order) {
+        if (c.raster_order || c.dynamic_rendering) {
             bindings[9].binding = 9;
             bindings[9].descriptorCount = 1;
             bindings[9].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;

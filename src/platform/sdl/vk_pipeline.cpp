@@ -311,6 +311,50 @@ VkRenderPass Context::render_pass(VkFormat color, VkFormat depth, bool first)
     passes[key] = result;
     return result;
 }
+bool Context::pass_formats(VkRenderPass pass, VkFormat &color, VkFormat &depth)
+{
+    for (const auto &entry : passes)
+        if (entry.second == pass) {
+            color = (VkFormat)entry.first[0];
+            depth = (VkFormat)entry.first[1];
+            return true;
+        }
+    color = depth = VK_FORMAT_UNDEFINED;
+    return false;
+}
+void Context::begin_rendering(Image &color, Image *depth, bool first, VkRenderPass pass)
+{
+    VkRenderingAttachmentInfo color_attachment{
+        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color_attachment.imageView = color.attachment;
+    color_attachment.imageLayout = VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR;
+    color_attachment.loadOp =
+        first ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
+    color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo depth_attachment{
+        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    if (depth) {
+        depth_attachment.imageView = depth->attachment;
+        depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        depth_attachment.loadOp =
+            first ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    }
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    info.renderArea = {{0, 0}, {(uint32_t)color.width, (uint32_t)color.height}};
+    info.layerCount = 1;
+    info.colorAttachmentCount = 1;
+    info.pColorAttachments = &color_attachment;
+    if (depth) {
+        info.pDepthAttachment = &depth_attachment;
+        info.pStencilAttachment = &depth_attachment;
+    }
+    vkCmdBeginRenderingKHR(command, &info);
+    last_pass = pass;
+    last_framebuffer = VK_NULL_HANDLE;
+    pass_color = color.attachment;
+    pass_depth = depth ? depth->attachment : VK_NULL_HANDLE;
+}
 static VkBlendFactor blend_factor(GLenum factor)
 {
     switch (factor) {
@@ -485,6 +529,18 @@ VkPipeline pipeline(Context &c, Program &p, VkRenderPass pass, GLenum topology)
     info.pDynamicState = &dynamic;
     info.layout = p.layout;
     info.renderPass = pass;
+    VkPipelineRenderingCreateInfoKHR rendering{
+        VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR};
+    VkFormat color_format = VK_FORMAT_UNDEFINED, depth_format = VK_FORMAT_UNDEFINED;
+    if (c.dynamic_rendering) {
+        c.pass_formats(pass, color_format, depth_format);
+        rendering.colorAttachmentCount = 1;
+        rendering.pColorAttachmentFormats = &color_format;
+        rendering.depthAttachmentFormat = depth_format;
+        rendering.stencilAttachmentFormat = depth_format;
+        info.renderPass = VK_NULL_HANDLE;
+        info.pNext = &rendering;
+    }
     VkPipeline result;
     uint64_t started = SDL_GetPerformanceCounter();
     check(vkCreateGraphicsPipelines(c.device, c.pipeline_cache, 1, &info, nullptr, &result),
@@ -550,7 +606,8 @@ VkDescriptorSet Context::draw_descriptors(const Program &p, Image *input_attachm
     VkDescriptorImageInfo input{};
     if (p.input_attachment) {
         input.imageView = input_attachment ? input_attachment->attachment : VK_NULL_HANDLE;
-        input.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        input.imageLayout = dynamic_rendering ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
+                                              : VK_IMAGE_LAYOUT_GENERAL;
         key[17] = (uint64_t)input.imageView;
         key[18] = 1;
     }
@@ -790,26 +847,34 @@ void Context::draw(GLenum topology, int first, int count)
         if (target_sampler_unit >= 0 && target->layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
             date_barrier(*target, false);
         else
-            transition(*target, raster_order ? VK_IMAGE_LAYOUT_GENERAL
-                                             : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            transition(*target, dynamic_rendering
+                                    ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
+                                    : raster_order ? VK_IMAGE_LAYOUT_GENERAL
+                                                   : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         if (z)
             transition(*z, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        VkFramebuffer fb = target_framebuffer(*target, z, pass);
-        last_pass = pass;
-        last_framebuffer = fb;
-        VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        begin.renderPass = pass;
-        begin.framebuffer = fb;
-        begin.renderArea.extent = {(uint32_t)target->width, (uint32_t)target->height};
         if (pass_queries)
-            pass_mark("pass " + std::to_string(target->width) + "x" + std::to_string(target->height) +
-                      " f" + std::to_string(target->format) + (z ? " d" + std::to_string(z->format) : "") +
-                      " p" + std::to_string(state.program));
-        vkCmdBeginRenderPass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+            pass_mark("pass " + std::to_string(target->width) + "x" +
+                      std::to_string(target->height) + " f" +
+                      std::to_string(target->format) +
+                      (z ? " d" + std::to_string(z->format) : "") + " p" +
+                      std::to_string(state.program));
+        if (dynamic_rendering) {
+            begin_rendering(*target, z, false, pass);
+        } else {
+            VkFramebuffer fb = target_framebuffer(*target, z, pass);
+            last_pass = pass;
+            last_framebuffer = fb;
+            VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            begin.renderPass = pass;
+            begin.framebuffer = fb;
+            begin.renderArea.extent = {(uint32_t)target->width, (uint32_t)target->height};
+            vkCmdBeginRenderPass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+            pass_color = views[0];
+            pass_depth = views[1];
+        }
         statistics.passes++;
         trace_pass(state.draw_fb, target->width, target->height);
-        pass_color = views[0];
-        pass_depth = views[1];
     }
     last_pass = pass;
     VkPipeline selected_pipeline = pipeline(*this, p, pass, topology);
@@ -848,6 +913,19 @@ void Context::draw(GLenum topology, int first, int count)
         if (p.inputs[i])
             binding_count = i + 1;
     bind_draw_state(selected_pipeline, viewport, clip, binding_count, vertex_handles, offsets);
+    if (dynamic_rendering && date_fetch_active && p.input_attachment) {
+        /* DATE local read: the previous draws' colour writes must be visible
+           to this draw's input attachment at the same pixel. No layout
+           transition, no pass break. */
+        VkMemoryBarrier local{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        local.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        local.dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                             VK_DEPENDENCY_BY_REGION_BIT, 1, &local, 0, nullptr, 0, nullptr);
+        statistics.barriers++;
+        statistics.stat_memory_barriers++;
+    }
     vkCmdDraw(command, count, 1, base_vertices ? first : 0, 0);
     statistics.vk_draw++;
     statistics.stat_cmd_draw++;
@@ -879,6 +957,8 @@ void uniform(int location, int count, int components, const void *values, bool m
         u.unit = *(const int *)values;
         return;
     }
+    if (u.type == "subpassInput")
+        return;
     for (int i = 0; i < std::min(count, u.count); i++) {
         auto *out = p.values.data() + u.offset + i * u.stride;
         if (matrix)

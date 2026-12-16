@@ -437,17 +437,28 @@ static void APIENTRY vkglClear(GLbitfield mask)
             aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
         if (aspect) {
             c.barrier("clear");
-            c.transition(*color, c.raster_order ? VK_IMAGE_LAYOUT_GENERAL
-                                                : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            c.transition(*color, c.dynamic_rendering
+                                    ? VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR
+                                    : c.raster_order
+                                          ? VK_IMAGE_LAYOUT_GENERAL
+                                          : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             c.transition(*depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             bool first = c.scene_first_pass;
             VkRenderPass pass = c.render_pass(color->format, depth->format, first);
-            VkFramebuffer fb = c.target_framebuffer(*color, depth, pass);
-            VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-            begin.renderPass = pass;
-            begin.framebuffer = fb;
-            begin.renderArea.extent = {(uint32_t)color->width, (uint32_t)color->height};
-            vkCmdBeginRenderPass(c.command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+            if (c.dynamic_rendering) {
+                c.begin_rendering(*color, depth, first, pass);
+            } else {
+                VkFramebuffer fb = c.target_framebuffer(*color, depth, pass);
+                VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                begin.renderPass = pass;
+                begin.framebuffer = fb;
+                begin.renderArea.extent = {(uint32_t)color->width, (uint32_t)color->height};
+                vkCmdBeginRenderPass(c.command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+                c.pass_color = color->attachment;
+                c.pass_depth = depth->attachment;
+                c.last_pass = pass;
+                c.last_framebuffer = fb;
+            }
             c.trace_pass(s().draw_fb, color->width, color->height);
             c.scene_first_pass = false;
             VkClearAttachment clears[2]{};
@@ -475,12 +486,8 @@ static void APIENTRY vkglClear(GLbitfield mask)
             }
             if (rect.rect.extent.width && rect.rect.extent.height)
                 vkCmdClearAttachments(c.command, clear_count, clears, 1, &rect);
-            /* Keep the pass open: the draw that follows into this same target
-               joins it, so the clear does not cost a target visit of its own. */
-            c.pass_color = color->attachment;
-            c.pass_depth = depth->attachment;
-            c.last_pass = pass;
-            c.last_framebuffer = fb;
+            /* The pass stays open (pass_color/pass_depth were set by the
+               begin above) so the next draw into this target joins it. */
         }
     }
     if ((mask & GL_COLOR_BUFFER_BIT) && !color_cleared) {
