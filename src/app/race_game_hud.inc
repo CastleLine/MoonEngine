@@ -1478,6 +1478,8 @@ static void draw_ai_lab(race_game *g, double dt)
 {
     if (!g || !g->ai_lab || !g->run)
         return;
+    if (getenv("MOON_AI_LAB_HIDE")) /* dev: auto-drive with the normal race HUD (recordings) */
+        return;
     lab_lap_trace(g);
     if (g->lab_calc_on || g->lab_act_on || g->ai_lab_view == AI_LAB_TOP_VIEW) {
         if (g_lab_aware_run != g->run) {
@@ -1641,7 +1643,7 @@ void race_game_draw_hud(race_game *g, double dt)
         g->hud = race_hud_open(g->vol);
         race_hud_set_icon(g->hud, hud_icon, g);
     }
-    if (!g->ai_lab) { /* the lab's HUD filter hides the music plate too */
+    if (!g->ai_lab || getenv("MOON_AI_LAB_HIDE")) { /* the lab's HUD filter hides the music plate too */
         char title[96], artist[96];
         if (race_audio_music_title(g->audio, title, sizeof title, artist, sizeof artist)) {
             static char last[96];
@@ -1659,7 +1661,7 @@ void race_game_draw_hud(race_game *g, double dt)
     }
     /* 0039CDF0/0039EC40: a change of watched entry queues the replay name.
        Presentation alone reads the option word; the simulation is untouched. */
-    if (g->hud && !g->ai_lab) {
+    if (g->hud && (!g->ai_lab || getenv("MOON_AI_LAB_HIDE"))) {
         int watched = watched_car(g);
         race_hud_draw_car_name(g->hud, watched >= 0 && watched < 6 ? g->hud_names[watched] : "",
                                watched, g->replaying ? (g->rmode == 0 ? 4 : g->rmode == 1 ? 3 : 2) : 0,
@@ -1830,7 +1832,7 @@ void race_game_draw_hud(race_game *g, double dt)
                               race_bspec_light(g->bspec_ui));
         plat_video_set_view(640, 448);
     } else {
-        if (g->ai_lab)
+        if (g->ai_lab && !getenv("MOON_AI_LAB_HIDE"))
             race_hud_draw_position(g->hud, &s); /* the lab keeps position only */
         else
             race_hud_draw(g->hud, &s, g->pause ? 0.f : (float)dt); /* held with the race */

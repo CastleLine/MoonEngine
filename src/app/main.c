@@ -6289,6 +6289,8 @@ int main(int argc, char **argv)
 #ifdef __SWITCH__
     video_switch_scene_resolution(settings.current.scene_resolution);
 #endif
+    if (getenv("MOON_ASPECT")) /* dev: 1 = 16:9, 0 = 4:3 (recordings) */
+        settings.current.aspect = atoi(getenv("MOON_ASPECT")) ? 1 : 0;
     video_set_aspect(settings.current.aspect);
     race_hud_set_widescreen(settings.current.aspect); /* D_006184F0 */
     plat_video_set_view(640, 480);
@@ -9180,6 +9182,37 @@ int main(int argc, char **argv)
                 }
             } else if (driving != 2) {
                 race_frames = 0;
+            }
+        }
+        { /* dev: raw RGBA dump of race frames for a recording (MOON_RACE_RECORD=<file>) */
+            static FILE *rec_f;
+            static int rec_w, rec_h, rec_count;
+            static unsigned long long rec_t0, rec_n;
+            const char *recpath = getenv("MOON_RACE_RECORD");
+            const char *recstride = getenv("MOON_RACE_RECORD_STRIDE");
+            if (driving == 2 && recpath && *recpath) {
+                int stride = recstride && atoi(recstride) > 1 ? atoi(recstride) : 1;
+                if (!rec_f && rec_count == 0) {
+                    rec_f = fopen(recpath, "wb");
+                    rec_t0 = plat_time_ns();
+                    fprintf(stderr, "race record: %s\n", recpath);
+                }
+                if (rec_f) {
+                    rec_count++;
+                    if (rec_count % stride == 0) {
+                        unsigned char *px = plat_sdl_read_pixels(&rec_w, &rec_h);
+                        if (px) {
+                            fwrite(px, 1, (size_t)rec_w * rec_h * 4, rec_f);
+                            free(px);
+                            rec_n++;
+                            if (rec_n % 60 == 0) {
+                                double sec = (plat_time_ns() - rec_t0) / 1e9;
+                                fprintf(stderr, "race record: frames=%llu %dx%d %.2fs %.1f fps\n",
+                                        rec_n, rec_w, rec_h, sec, sec > 0 ? rec_n / sec : 0.);
+                            }
+                        }
+                    }
+                }
             }
         }
         int shot_due = shot != NULL && !app_jukebox_fixture(mn);
