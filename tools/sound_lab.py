@@ -84,6 +84,31 @@ PAGE = """<!doctype html>
   <audio id="player" controls></audio>
   <pre id="out">ready. The bench renders offline through the engine's own ENGN control + SPU voices.</pre>
 </div>
+<div class="box">
+  <h2 style="font-size:14px;letter-spacing:.1em;color:#ffcc40;margin:0 0 6px">TURBO DYNAMICS — state-driven flutter (new)</h2>
+  <div class="row">
+    <div><label>scenario</label><select id="scen">
+      <option value="hard">hard — full boost, full lift</option>
+      <option value="half">half — part throttle at boost</option>
+      <option value="hold">hold — throttle held, surge barely there</option>
+      <option value="low">low — lift at small boost (one tu)</option>
+    </select></div>
+    <div><label>stage</label><select id="tvar">
+      <option value="4">1 — small turbo</option>
+      <option value="5">2 — medium</option>
+      <option value="6">3 — big single</option>
+      <option value="7">4 — extreme</option>
+    </select></div>
+    <div><label>rpm</label><input id="trpm" type="number" value="6500" step="100"></div>
+    <div><label>seconds</label><input id="tsecs" type="number" value="5" step="0.5" min="0.5" max="15"></div>
+    <div><label>seed (blank = random)</label><input id="tseed" type="number" value="" placeholder="dice"></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="tgo">RENDER TURBO</button>
+  </div>
+  <audio id="tplayer" controls></audio>
+  <pre id="tout">Each render with a blank seed is different — that is the point.</pre>
+</div>
 <script>
 const V = %V;
 const sel = document.getElementById('variant');
@@ -106,6 +131,16 @@ document.getElementById('banks').onclick=async()=>{
   const b=document.getElementById('out'); b.textContent='reading banks...';
   const id=+document.getElementById('id').value;
   const r=await fetch('/api/banks?id='+id); b.textContent=await r.text();
+};
+document.getElementById('tgo').onclick=async()=>{
+  const b=document.getElementById('tout'); b.textContent='rendering...';
+  const body={id:+document.getElementById('id').value, variant:+document.getElementById('tvar').value,
+    rpm:+document.getElementById('trpm').value, secs:+document.getElementById('tsecs').value,
+    scenario:document.getElementById('scen').value, seed:document.getElementById('tseed').value};
+  const r=await fetch('/api/turbo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  b.textContent = j.ok ? j.log : ('FAILED: '+j.log);
+  if(j.ok){ const p=document.getElementById('tplayer'); p.src='/api/last.wav?t='+Date.now(); p.play(); }
 };
 </script></body></html>
 """
@@ -150,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
-        if not self.path.startswith("/api/render"):
+        if not (self.path.startswith("/api/render") or self.path.startswith("/api/turbo")):
             return self._send(404, b"not found", "text/plain")
         try:
             n = int(self.headers.get("Content-Length", "0"))
@@ -163,6 +198,11 @@ class Handler(BaseHTTPRequestHandler):
         rpm1 = int(req.get("rpm1", 7800))
         secs = float(req.get("secs", 4))
         mode = str(req.get("mode", "") or "")
+        turbo_dyn = self.path.startswith("/api/turbo")
+        if turbo_dyn:
+            rpm = int(req.get("rpm", 6500))
+            rpm0 = rpm1 = rpm
+            mode = "turbo-dyn"
         with tempfile.TemporaryDirectory(prefix="moon-soundlab-") as td:
             wav = os.path.join(td, "bench.wav")
             args = [BIN, ISO, "--sound-bench", str(eid), str(variant), str(rpm0), str(rpm1),
@@ -170,6 +210,13 @@ class Handler(BaseHTTPRequestHandler):
             if mode:
                 args.append(mode)
             env = dict(os.environ, MOON_SOUND_TRACE="1")
+            if turbo_dyn:
+                env["MOON_TURBO_SCENARIO"] = str(req.get("scenario", "hard"))
+                seed = str(req.get("seed", "") or "").strip()
+                if seed:
+                    env["MOON_TURBO_SEED"] = seed
+                else:
+                    env.pop("MOON_TURBO_SEED", None)
             try:
                 p = subprocess.run(args, capture_output=True, text=True, timeout=60, env=env)
                 log = (p.stdout or "") + (p.stderr or "")
