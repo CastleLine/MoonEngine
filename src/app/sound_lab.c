@@ -143,6 +143,8 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
             dyn_scenario = 2;
         else if (sc && !strcmp(sc, "low"))
             dyn_scenario = 3;
+        else if (sc && !strcmp(sc, "reapply"))
+            dyn_scenario = 4;
         if (turbo_on) {
             const char *se = getenv("MOON_TURBO_SEED");
             unsigned seed;
@@ -184,11 +186,19 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
                throttle by scenario, then let the state model decide surge */
             float dur = seconds > 0.1f ? seconds : 7.f;
             float lift_t = dur * 0.42f;
+            float back_t = lift_t + 1.5f;
             float rpm_lift = (float)rpm0 + (float)(rpm1 - rpm0) * (lift_t / dur);
             if (time >= lift_t && dyn_scenario != 2) {
                 if (dyn_scenario == 1) /* half throttle: rpm sags a little, then holds */
                     rpm = (int)(rpm_lift * (1.f - 0.15f * fminf(1.f, (time - lift_t) / 1.2f)));
-                else /* hard/low lift: revs fall from the lift rpm toward idle */
+                else if (dyn_scenario == 4 && time >= back_t) {
+                    /* reapply: revs ramp back from the idle they fell to */
+                    float rpm_back = 1200.f + (rpm_lift - 1200.f) * expf(-1.5f / 0.45f);
+                    float remain = dur - back_t;
+                    rpm = (int)(remain > 0.f
+                                    ? rpm_back + (float)(rpm1 - rpm_back) * (time - back_t) / remain
+                                    : (float)rpm1);
+                } else /* hard/low/reapply lift: revs fall from the lift rpm toward idle */
                     rpm = (int)(1200.f + (rpm_lift - 1200.f) *
                                             expf(-(time - lift_t) / 0.45f));
             }
@@ -204,8 +214,11 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
                 } else if (dyn_scenario == 2) {
                     throttle = 1.f; /* held */
                     target = 0.95f * load;
+                } else if (dyn_scenario == 4 && time >= back_t) {
+                    throttle = 1.f; /* reapply throttle */
+                    target = 0.95f * load;
                 } else {
-                    throttle = 0.f; /* full lift: hard or low */
+                    throttle = 0.f; /* full lift: hard, low or reapply's pause */
                     target = 0.f;
                 }
             }
@@ -213,7 +226,9 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
                                   ? fmaxf(0.12f, turbo.spool)
                                   : (dyn_scenario == 1 || dyn_scenario == 2
                                          ? fmaxf(0.20f, turbo.spool * 1.5f)
-                                         : fmaxf(0.12f, turbo.spool * 0.6f));
+                                         : (dyn_scenario == 4 && time >= back_t
+                                                ? fmaxf(0.12f, turbo.spool)
+                                                : fmaxf(0.12f, turbo.spool * 0.6f)));
             dyn_boost += (target - dyn_boost) * fminf(1.f, (1.f / 60.f) / spool_tau);
             if (trace && t % 15 == 0)
                 printf("  t=%.2f dyn throttle=%.2f boost=%.2f rpm=%d\n", time, throttle,
@@ -270,7 +285,8 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
         }
         int16_t vol = (int16_t)(SL_FULL * (0.35f + 0.65f * throttle));
         /* dyn bench full lift: the engine is off; only the turbo flutter remains */
-        if (dyn_mode && !engine_on_lift && (dyn_scenario == 0 || dyn_scenario == 3) &&
+        if (dyn_mode && !engine_on_lift &&
+            (dyn_scenario == 0 || dyn_scenario == 3 || dyn_scenario == 4) &&
             throttle < 0.05f)
             vol = 0;
         gt4_engine_control_step_ex(bank, &ctl, rpm, vol, vol, sine, voiced);
