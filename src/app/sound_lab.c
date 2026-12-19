@@ -130,7 +130,9 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
         }
     }
     gt4_turbo_synth turbo;
-    int turbo_on = variant >= 4 || dyn_mode; /* turbo banks: 4..7 */
+    const char *tl = getenv("MOON_TURBO_LAYER");
+    int turbo_layer = !tl || atoi(tl) != 0;
+    int turbo_on = turbo_layer && (variant >= 4 || dyn_mode); /* turbo banks: 4..7 */
     if (turbo_on)
         gt4_turbo_init(&turbo, variant - 3, 21609u * 7u + (unsigned)variant, (float)SL_RATE);
     if (dyn_mode) {
@@ -141,15 +143,17 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
             dyn_scenario = 2;
         else if (sc && !strcmp(sc, "low"))
             dyn_scenario = 3;
-        const char *se = getenv("MOON_TURBO_SEED");
-        unsigned seed;
-        if (se && *se)
-            seed = (unsigned)strtoul(se, NULL, 0);
-        else {
-            uint64_t q = SDL_GetPerformanceCounter();
-            seed = (unsigned)(q ^ (q >> 32)) ^ (unsigned)time(NULL);
+        if (turbo_on) {
+            const char *se = getenv("MOON_TURBO_SEED");
+            unsigned seed;
+            if (se && *se)
+                seed = (unsigned)strtoul(se, NULL, 0);
+            else {
+                uint64_t q = SDL_GetPerformanceCounter();
+                seed = (unsigned)(q ^ (q >> 32)) ^ (unsigned)time(NULL);
+            }
+            gt4_turbo_set_seed(&turbo, seed);
         }
-        gt4_turbo_set_seed(&turbo, seed);
     }
     float dyn_boost = 0.f;
     float rpmf = (float)rpm0;
@@ -163,6 +167,8 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
        under the engine at -10 dB. */
     int clunk_left = 0;
     const int CLUNK_LEN = (int)(0.09f * SL_RATE);
+    const char *eol = getenv("MOON_ENGINE_ON_LIFT");
+    const int engine_on_lift = eol && atoi(eol) != 0;
     uint32_t clunk_seed = 0x9e3779b9u;
     int32_t clunk_v = 0;
     printf("sound bench: id %05u variant %d rpm %d -> %d, %.1f s, %u layers, %s%s%s\n", id,
@@ -264,7 +270,8 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
         }
         int16_t vol = (int16_t)(SL_FULL * (0.35f + 0.65f * throttle));
         /* dyn bench full lift: the engine is off; only the turbo flutter remains */
-        if (dyn_mode && (dyn_scenario == 0 || dyn_scenario == 3) && throttle < 0.05f)
+        if (dyn_mode && !engine_on_lift && (dyn_scenario == 0 || dyn_scenario == 3) &&
+            throttle < 0.05f)
             vol = 0;
         gt4_engine_control_step_ex(bank, &ctl, rpm, vol, vol, sine, voiced);
         int want[2] = {ctl.voice[0].layer, ctl.voice[1].layer};
