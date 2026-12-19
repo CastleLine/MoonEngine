@@ -22,6 +22,15 @@ static float dyn_rand(gt4_turbo_synth *t) /* 0..1 */
     return (float)(t->dyn_rng & 0xffff) / 65535.f;
 }
 
+static float dyn_svf(float x, float *low, float *band, float f, float q)
+{
+    float l = *low + f * *band;
+    float h = x - l - q * *band;
+    *low = l;
+    *band += f * h;
+    return *band;
+}
+
 void gt4_turbo_init(gt4_turbo_synth *t, int stage, unsigned kit_hash, float sample_rate)
 {
     memset(t, 0, sizeof *t);
@@ -88,8 +97,13 @@ void gt4_turbo_init(gt4_turbo_synth *t, int stage, unsigned kit_hash, float samp
     t->dyn_rng = (kit_hash ? kit_hash : 0x1234567u) * 2654435761u + 0x9e3779b9u;
     if (!t->dyn_rng)
         t->dyn_rng = 0x9e3779b9u;
-    t->dyn_group_phase = 0.37f;
-    t->dyn_pulse_drift = 1.f;
+    t->dyn_jitter = 1.f;
+    t->dyn_on_frac = 0.58f;
+    t->dyn_cycle_amp = 1.f;
+    t->dyn_amp = 1.f;
+    t->dyn_rough = 0.8f;
+    t->dyn_rough_target = 0.8f;
+    t->dyn_rough_timer = 0.002f;
 }
 
 void gt4_turbo_set_seed(gt4_turbo_synth *t, unsigned seed)
@@ -102,7 +116,16 @@ void gt4_turbo_set_seed(gt4_turbo_synth *t, unsigned seed)
     t->dyn_rng = seed * 2654435761u + 0x9e3779b9u;
     if (!t->dyn_rng)
         t->dyn_rng = 0x9e3779b9u;
-    t->dyn_group_phase = dyn_rand(t);
+    t->dyn_pressure = 0.f;
+    t->dyn_was_surging = 0;
+    t->dyn_gate = 0.f;
+    t->dyn_jitter = 0.94f + 0.12f * dyn_rand(t);
+    t->dyn_on_frac = 0.53f + 0.07f * dyn_rand(t);
+    t->dyn_cycle_amp = 0.80f + 0.40f * dyn_rand(t);
+    t->dyn_amp = t->dyn_cycle_amp;
+    t->dyn_rough_target = 0.60f + 0.40f * dyn_rand(t);
+    t->dyn_rough = t->dyn_rough_target;
+    t->dyn_rough_timer = 0.0012f + 0.0018f * dyn_rand(t);
 }
 
 void gt4_turbo_mix(gt4_turbo_synth *t, float throttle, int rpm, float *out, int n)
@@ -245,34 +268,26 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
                          float *out, int n)
 {
     const float dt = 1.f / t->sr;
+    (void)rpm;
     throttle = clampf(throttle, 0.f, 1.f);
     boost = clampf(boost, 0.f, 1.5f);
     const int si = t->stage - 1;
-    /* per stage: trapped-pressure cost per grain, reservoir floor, bunch rate
-       0..1 sweep, sweep span seconds, grain length, two-vowel formant bank */
-    static const float cost[3] = {0.015f, 0.0125f, 0.0105f};
-    static const float floorp[3] = {0.034f, 0.031f, 0.027f};
-    static const float grp0[3] = {11.5f, 11.3f, 10.8f};
-    static const float grp1[3] = {14.0f, 13.9f, 13.6f};
-    static const float span[3] = {1.55f, 1.85f, 2.25f};
-    static const float plen[3] = {0.0080f, 0.0090f, 0.0105f};
-    static const float freq_low[3] = {270.f, 280.f, 240.f};
-    static const float freq_mid[3] = {1180.f, 1320.f, 1500.f};
-    static const float freq_hi[3] = {3200.f, 3600.f, 4400.f};
-    /* stage 1/2: low JDM vowel; stage 3: bright LilFlutter vowel */
-    static const float w_low[3] = {1.00f, 1.00f, 0.50f};
-    static const float w_mid[3] = {0.195f, 0.210f, 0.30f};
-    static const float w_hi[3] = {0.105f, 0.115f, 0.215f};
-    const float q_low = 0.15f, q_mid = 0.15f, q_hi = 0.10f;
+    /* the surge reservoir stays the trigger; the chuff voice is the measured
+       anatomy: ~10-14 Hz gliding vowel bursts with a never-zero VCA floor */
+    static const float floorp[3] = {0.020f, 0.019f, 0.018f};
+    static const float drain_tau[3] = {1.15f, 1.10f, 1.05f};
+    static const float form_start[3] = {640.f, 620.f, 630.f};
+    static const float form_end[3] = {245.f, 235.f, 240.f};
+    const float q_form = 0.15f, q_upper = 0.45f, q_air = 0.40f, q_air2 = 0.45f;
+    const float w_form = 1.00f, w_upper = 0.600f, w_air = 0.190f, w_air2 = 0.095f;
+    const float vca_floor = 0.62f;
     const float target = boost * boost;
-    float rf = 0.78f + 0.42f * clampf((float)rpm / 7000.f, 0.f, 1.2f);
-    float fs = rf * (t->dyn_pulse_drift > 0.5f ? t->dyn_pulse_drift : 1.f);
-    float f_low = 2.f * sinf(3.14159265f * clampf(freq_low[si] * fs, 60.f, t->sr * 0.2f) / t->sr);
-    float f_mid = 2.f * sinf(3.14159265f * clampf(freq_mid[si] * fs, 60.f, t->sr * 0.2f) / t->sr);
-    float f_hi = 2.f * sinf(3.14159265f * clampf(freq_hi[si] * fs, 60.f, t->sr * 0.2f) / t->sr);
     float sf = 2.f * sinf(3.14159265f * clampf(t->formant, 80.f, t->sr * 0.2f) / t->sr);
     float gf = 2.f * sinf(3.14159265f * clampf(t->formant * 1.15f, 80.f, t->sr * 0.2f) / t->sr);
     float bf = clampf(boost, 0.f, 1.2f);
+    float f_upper = 2.f * sinf(3.14159265f * clampf(1000.f, 80.f, t->sr * 0.2f) / t->sr);
+    float f_air = 2.f * sinf(3.14159265f * clampf(3500.f, 80.f, t->sr * 0.2f) / t->sr);
+    float f_air2 = 2.f * sinf(3.14159265f * clampf(7000.f, 80.f, t->sr * 0.2f) / t->sr);
 
     /* PUSHH stays for valved stages: a real lift from boost vents the pipe. */
     if (t->valve > 0 && t->dyn_throttle_prev > 0.30f && throttle < 0.05f && boost > 0.30f) {
@@ -287,11 +302,19 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
     t->dyn_throttle_prev = throttle;
 
     for (int i = 0; i < n; i++) {
-        float noise = dyn_rand(t) * 2.f - 1.f;
         /* state: trapped boost vs throttle demand, compressor feed at part throttle */
         int surging = t->dyn_pressure > floorp[si] && throttle < 0.88f * t->dyn_pressure;
+        if (surging && !t->dyn_was_surging) {
+            t->dyn_startp = fmaxf(t->dyn_pressure, floorp[si] * 1.01f);
+            t->dyn_age = 0.f;
+            t->dyn_phase = 0.f;
+            t->dyn_jitter = 0.94f + 0.12f * dyn_rand(t);
+            t->dyn_on_frac = 0.60f + 0.025f * dyn_rand(t);
+            t->dyn_cycle_amp = 0.82f + 0.36f * dyn_rand(t);
+            t->dyn_amp = t->dyn_cycle_amp;
+        }
         if (throttle > 0.02f) {
-            float tau = surging ? 0.15f : 0.08f;
+            float tau = surging ? 0.06f : 0.08f;
             float k = clampf(dt / tau, 0.f, 1.f) * throttle;
             t->dyn_pressure += (target - t->dyn_pressure) * k;
             if (t->dyn_pressure < 0.f)
@@ -299,76 +322,79 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
             if (t->dyn_pressure > 1.5f)
                 t->dyn_pressure = 1.5f;
         }
-        float group_hz = grp0[si] + (grp1[si] - grp0[si]) * t->dyn_progress;
-        t->dyn_group_phase += group_hz * dt;
-        if (t->dyn_group_phase >= 1.f) {
-            t->dyn_group_phase -= 1.f;
-            if (surging && t->dyn_bunch_left <= 0.f) {
-                float rk = dyn_rand(t);
-                int k = rk < 0.30f ? 2 : rk < 0.84f ? 3 : 4;
-                t->dyn_bunch_left = (float)k;
-                t->dyn_grain_timer = 0.f;
-            }
-        }
+        float ratio = 1.f;
+        float rate = 10.f;
         if (surging) {
-            t->dyn_progress += dt / span[si];
-            if (t->dyn_progress > 1.f)
-                t->dyn_progress = 1.f;
-            if (t->dyn_bunch_left > 0.f) {
-                t->dyn_grain_timer -= dt;
-                if (t->dyn_grain_timer <= 0.f) {
-                    float r1 = dyn_rand(t), r2 = dyn_rand(t), r3 = dyn_rand(t);
-                    float len = plen[si] * (0.85f + 0.30f * r1);
-                    if (r2 < 0.12f)
-                        len *= 0.55f; /* occasional short tu */
-                    t->dyn_pulse_age = 0.f;
-                    t->dyn_pulse_len = len;
-                    t->dyn_pulse_amp = 0.55f + 0.45f * r3;
-                    t->dyn_pulse_drift = 0.96f + 0.08f * dyn_rand(t);
-                    t->dyn_bunch_left -= 1.f;
-                    if (t->dyn_bunch_left > 0.f) {
-                        float r = dyn_rand(t);
-                        float intra = (si == 2 ? 0.028f : 0.026f) * (0.69f + 0.46f * r);
-                        if (intra < len * 1.1f)
-                            intra = len * 1.1f;
-                        t->dyn_grain_timer = intra;
-                    } else {
-                        t->dyn_grain_timer = 0.f;
-                    }
-                    t->dyn_pressure -= cost[si];
-                    if (t->dyn_pressure < 0.f)
-                        t->dyn_pressure = 0.f;
-                }
+            /* slow reservoir e-fold early, then the pipe empties faster so the
+               stage-1 train is silent before lift+3 s */
+            float blend = clampf((t->dyn_age - 0.90f) / 0.45f, 0.f, 1.f);
+            float tau_now = drain_tau[si] + (0.45f - drain_tau[si]) * blend;
+            t->dyn_pressure *= expf(-dt / tau_now);
+            if (t->dyn_pressure < 0.f)
+                t->dyn_pressure = 0.f;
+            t->dyn_age += dt;
+            t->dyn_progress = clampf(t->dyn_age / 1.0f, 0.f, 1.f);
+            t->dyn_gate += (1.f - t->dyn_gate) * fminf(1.f, dt / 0.006f);
+            ratio = clampf(t->dyn_pressure / t->dyn_startp, 0.f, 1.2f);
+            rate = clampf(10.f + 4.f * (1.f - ratio), 8.f, 15.f);
+            t->dyn_phase += rate * t->dyn_jitter * dt;
+            if (t->dyn_phase >= 1.f) {
+                t->dyn_phase -= 1.f;
+                t->dyn_jitter = 0.94f + 0.12f * dyn_rand(t);
+                t->dyn_on_frac = 0.60f + 0.025f * dyn_rand(t);
+                t->dyn_cycle_amp = 0.82f + 0.36f * dyn_rand(t);
             }
+            t->dyn_amp += (t->dyn_cycle_amp - t->dyn_amp) * fminf(1.f, dt / 0.006f);
         } else {
+            t->dyn_gate += (0.f - t->dyn_gate) * fminf(1.f, dt / 0.012f);
+            t->dyn_age = 0.f;
             t->dyn_progress = 0.f;
-            t->dyn_bunch_left = 0.f;
         }
+        t->dyn_was_surging = surging;
 
-        /* pulse envelope: fast attack, narrow, genuinely stops between pulses */
-        float pulse = 0.f;
-        if (t->dyn_pulse_age < t->dyn_pulse_len) {
-            float u = t->dyn_pulse_age / t->dyn_pulse_len;
-            float e = u < 0.18f ? sinf(1.5707963f * (u / 0.18f))
-                                : cosf(1.5707963f * ((u - 0.18f) / 0.82f));
-            pulse = e * e * t->dyn_pulse_amp;
+        /* 1-3 ms random roughness inside the burst */
+        t->dyn_rough_timer -= dt;
+        if (t->dyn_rough_timer <= 0.f) {
+            t->dyn_rough_target = 0.82f + 0.18f * dyn_rand(t);
+            t->dyn_rough_timer = 0.0015f + 0.0020f * dyn_rand(t);
         }
-        t->dyn_pulse_age += dt;
+        t->dyn_rough += (t->dyn_rough_target - t->dyn_rough) * fminf(1.f, dt / 0.0020f);
 
-        /* three vowel bands (low body / mid vowel / air) behind the pulse gate */
-        float lo = t->dyn_low_l + f_low * t->dyn_low_b;
-        float lh = noise - lo - q_low * t->dyn_low_b;
-        t->dyn_low_l = lo;
-        t->dyn_low_b += f_low * lh;
-        float mo = t->dyn_mid_l + f_mid * t->dyn_mid_b;
-        float mh = noise - mo - q_mid * t->dyn_mid_b;
-        t->dyn_mid_l = mo;
-        t->dyn_mid_b += f_mid * mh;
-        float ho = t->dyn_hi_l + f_hi * t->dyn_hi_b;
-        float hh = noise - ho - q_hi * t->dyn_hi_b;
-        t->dyn_hi_l = ho;
-        t->dyn_hi_b += f_hi * hh;
-        float chuff = t->dyn_low_b * w_low[si] + t->dyn_mid_b * w_mid[si] + t->dyn_hi_b * w_hi[si];
+        /* gliding vowel and air bands behind the chuff VCA; the vowel noise
+           is gently soft-clipped so the 4 ms envelope holds its bursts */
+        float noise = dyn_rand(t) * 2.f - 1.f;
+        float form_hz = form_start[si] + (form_end[si] - form_start[si]) * t->dyn_progress;
+        float f_form = 2.f * sinf(3.14159265f * clampf(form_hz, 60.f, t->sr * 0.2f) / t->sr);
+        float form = dyn_svf(noise, &t->dyn_form_l, &t->dyn_form_b, f_form, q_form) *
+                     sqrtf(500.f / form_hz);
+        form = tanhf(form * 2.0f) * 0.5f;
+        float upper = dyn_svf(dyn_rand(t) * 2.f - 1.f, &t->dyn_upper_l, &t->dyn_upper_b,
+                              f_upper, q_upper);
+        float air = dyn_svf(dyn_rand(t) * 2.f - 1.f, &t->dyn_air_l, &t->dyn_air_b, f_air, q_air);
+        float air2 = dyn_svf(dyn_rand(t) * 2.f - 1.f, &t->dyn_air2_l, &t->dyn_air2_b, f_air2,
+                             q_air2);
+        float vowel = form * w_form + upper * w_upper + air * w_air + air2 * w_air2;
+
+        float on = clampf(t->dyn_on_frac, 0.56f, 0.63f);
+        float period = 1.f / fmaxf(rate * (t->dyn_jitter > 0.5f ? t->dyn_jitter : 1.f), 1.f);
+        float rise = fminf(0.25f, 0.010f / period);
+        float fall = fminf(0.30f, 0.011f / period);
+        float u = t->dyn_phase, shape = 0.f;
+        if (u < on) {
+            if (u < rise) {
+                float x = u / rise;
+                shape = x * x * (3.f - 2.f * x);
+            } else if (u > on - fall) {
+                float x = (on - u) / fall;
+                shape = x * x * (3.f - 2.f * x);
+            } else {
+                shape = 1.f;
+            }
+        }
+        float vca = vca_floor + (1.f - vca_floor) * shape * t->dyn_rough;
+        float amp = clampf(t->dyn_pressure / (t->dyn_startp > 1e-6f ? t->dyn_startp : 1.f),
+                           0.f, 1.2f);
+        float chuff = vowel * vca * amp * t->dyn_amp * t->dyn_gate;
 
         /* approved VRIUUUU suction layer */
         float slow = t->s_low + sf * t->s_band;
@@ -394,11 +420,11 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
         t->g_band += gf2 * ghigh;
         if (t->bov_left > 0.f) {
             t->bov_left -= dt;
-            float u = 1.f - clampf(t->bov_left / t->bov_len, 0.f, 1.f);
-            float env = expf(-u * 3.0f) * (u < 0.04f ? u / 0.04f : 1.f);
+            float bu = 1.f - clampf(t->bov_left / t->bov_len, 0.f, 1.f);
+            float env = expf(-bu * 3.0f) * (bu < 0.04f ? bu / 0.04f : 1.f);
             v += t->g_band * env * t->bov_env * 2.4f;
         }
-        v += chuff * pulse * 1.35f;
+        v += chuff * 2.2f;
         out[i] += v;
     }
 }

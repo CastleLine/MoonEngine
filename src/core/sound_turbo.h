@@ -39,16 +39,25 @@ typedef struct gt4_turbo_synth {
     int flavor; float c_q;
     float bov_left, bov_len, bov_env;
 
-    /* state-driven dynamic flutter: trapped pressure + irregular pulse bunches */
+    /* state-driven dynamic flutter: trapped pressure + gliding chuff VCA */
     unsigned dyn_rng;
     float dyn_pressure;      /* trapped boost energy, 0..~1 */
-    float dyn_progress;      /* surge age 0..1: grouping rate climbs as pipe empties */
-    float dyn_group_phase;   /* 0..1 bunch clock */
-    float dyn_bunch_left;    /* grains left in the current bunch */
-    float dyn_grain_timer;   /* seconds to the next grain */
-    float dyn_pulse_age, dyn_pulse_len, dyn_pulse_amp, dyn_pulse_drift;
+    float dyn_startp;        /* pressure at surge onset (rate/glide/amp origin) */
+    int dyn_was_surging;
+    float dyn_age;           /* seconds since surge onset (formant glide) */
+    float dyn_progress;      /* 0..1 nominal glide progress */
+    float dyn_gate;          /* smoothed surge on/off (chuff VCA gate) */
+    float dyn_phase;         /* 0..1 chuff cycle */
+    float dyn_jitter;        /* per-cycle rate jitter */
+    float dyn_on_frac;       /* per-cycle burst fraction 0.5..0.6 */
+    float dyn_cycle_amp;     /* per-cycle amplitude target ~0.8..1.2 */
+    float dyn_amp;           /* smoothed per-cycle amplitude */
+    float dyn_rough, dyn_rough_target, dyn_rough_timer;
     float dyn_throttle_prev;
-    float dyn_low_l, dyn_low_b, dyn_mid_l, dyn_mid_b, dyn_hi_l, dyn_hi_b;
+    float dyn_form_l, dyn_form_b;   /* gliding vowel band-pass */
+    float dyn_upper_l, dyn_upper_b; /* upper vowel/body band */
+    float dyn_air_l, dyn_air_b;     /* 2.4-6 kHz air */
+    float dyn_air2_l, dyn_air2_b;   /* 6-12 kHz air */
 } gt4_turbo_synth;
 
 void gt4_turbo_init(gt4_turbo_synth *t, int stage, unsigned kit_hash, float sample_rate);
