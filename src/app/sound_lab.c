@@ -178,6 +178,14 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
                throttle by scenario, then let the state model decide surge */
             float dur = seconds > 0.1f ? seconds : 7.f;
             float lift_t = dur * 0.42f;
+            float rpm_lift = (float)rpm0 + (float)(rpm1 - rpm0) * (lift_t / dur);
+            if (time >= lift_t && dyn_scenario != 2) {
+                if (dyn_scenario == 1) /* half throttle: rpm sags a little, then holds */
+                    rpm = (int)(rpm_lift * (1.f - 0.15f * fminf(1.f, (time - lift_t) / 1.2f)));
+                else /* hard/low lift: revs fall from the lift rpm toward idle */
+                    rpm = (int)(1200.f + (rpm_lift - 1200.f) *
+                                            expf(-(time - lift_t) / 0.45f));
+            }
             float load = 0.85f + 0.15f * sound_lab_clamp((float)rpm / 7000.f, 0.f, 1.f);
             float target = 0.f;
             if (time < lift_t) {
@@ -201,6 +209,9 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
                                          ? fmaxf(0.20f, turbo.spool * 1.5f)
                                          : fmaxf(0.12f, turbo.spool * 0.6f));
             dyn_boost += (target - dyn_boost) * fminf(1.f, (1.f / 60.f) / spool_tau);
+            if (trace && t % 15 == 0)
+                printf("  t=%.2f dyn throttle=%.2f boost=%.2f rpm=%d\n", time, throttle,
+                       dyn_boost, rpm);
         } else if (gear_mode == 3) { /* the turbo test: hold, lift, hold */
             float dur = seconds > 0.1f ? seconds : 7.f;
             if (time < dur * 0.45f) {
