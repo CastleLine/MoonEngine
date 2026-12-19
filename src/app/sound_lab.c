@@ -8,10 +8,13 @@
 #include "sound_lab.h"
 #include "sound_turbo.h"
 
+#include <SDL.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "race_sound.h"
 #include "spu.h"
@@ -21,6 +24,8 @@
 #define SL_TICK 800 /* 60 Hz */
 #define SL_FULL 0x0600 /* bench level: the engine alone, ~-12 dBFS, no clipping */
 #define SL_TURBO_GAIN 9000.f /* the synthesized turbo layer, under the engine */
+
+static float sound_lab_clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
 static void put16(FILE *f, unsigned v)
 {
@@ -105,6 +110,8 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
        ratio[old]/ratio[new], and the engine sound simply follows rpm. */
     static const float ratios[6] = {3.31f, 2.05f, 1.42f, 1.09f, 0.86f, 0.69f};
     int gear_mode = 0, gear = 0;
+    int dyn_mode = mode && !strcmp(mode, "turbo-dyn");
+    int dyn_scenario = 0; /* 0 hard, 1 half, 2 hold, 3 low */
     float shift_at[16];
     int shifts = 0;
     if (mode && !strcmp(mode, "auto"))
@@ -123,9 +130,28 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
         }
     }
     gt4_turbo_synth turbo;
-    int turbo_on = variant >= 4; /* turbo banks: 4..7 */
+    int turbo_on = variant >= 4 || dyn_mode; /* turbo banks: 4..7 */
     if (turbo_on)
         gt4_turbo_init(&turbo, variant - 3, 21609u * 7u + (unsigned)variant, (float)SL_RATE);
+    if (dyn_mode) {
+        const char *sc = getenv("MOON_TURBO_SCENARIO");
+        if (sc && !strcmp(sc, "half"))
+            dyn_scenario = 1;
+        else if (sc && !strcmp(sc, "hold"))
+            dyn_scenario = 2;
+        else if (sc && !strcmp(sc, "low"))
+            dyn_scenario = 3;
+        const char *se = getenv("MOON_TURBO_SEED");
+        unsigned seed;
+        if (se && *se)
+            seed = (unsigned)strtoul(se, NULL, 0);
+        else {
+            uint64_t q = SDL_GetPerformanceCounter();
+            seed = (unsigned)(q ^ (q >> 32)) ^ (unsigned)time(NULL);
+        }
+        gt4_turbo_set_seed(&turbo, seed);
+    }
+    float dyn_boost = 0.f;
     float rpmf = (float)rpm0;
     /* GT4's own auto rule (gearbox.c auto_gear): shift when the engine reaches the
        shift rpm for the throttle, and the engine falls to the next gear's rpm over a
@@ -147,7 +173,35 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
         float time = (float)t / 60.f;
         int rpm = (int)(rpm0 + (rpm1 - rpm0) * u);
         float throttle = 1.f;
-        if (gear_mode == 3) { /* the turbo test: hold, lift, hold */
+        if (dyn_mode) {
+            /* representative state trace: first-order spool toward rpm/load,
+               throttle by scenario, then let the state model decide surge */
+            float dur = seconds > 0.1f ? seconds : 7.f;
+            float lift_t = dur * 0.42f;
+            float load = 0.85f + 0.15f * sound_lab_clamp((float)rpm / 7000.f, 0.f, 1.f);
+            float target = 0.f;
+            if (time < lift_t) {
+                throttle = 1.f;
+                target = (dyn_scenario == 3 ? 0.26f : 0.95f) * load;
+            } else {
+                if (dyn_scenario == 1) {
+                    throttle = 0.50f; /* part-throttle holding boost */
+                    target = 0.95f * load;
+                } else if (dyn_scenario == 2) {
+                    throttle = 1.f; /* held */
+                    target = 0.95f * load;
+                } else {
+                    throttle = 0.f; /* full lift: hard or low */
+                    target = 0.f;
+                }
+            }
+            float spool_tau = time < lift_t
+                                  ? fmaxf(0.12f, turbo.spool)
+                                  : (dyn_scenario == 1 || dyn_scenario == 2
+                                         ? fmaxf(0.20f, turbo.spool * 1.5f)
+                                         : fmaxf(0.12f, turbo.spool * 0.6f));
+            dyn_boost += (target - dyn_boost) * fminf(1.f, (1.f / 60.f) / spool_tau);
+        } else if (gear_mode == 3) { /* the turbo test: hold, lift, hold */
             float dur = seconds > 0.1f ? seconds : 7.f;
             if (time < dur * 0.45f) {
                 throttle = 1.f;
@@ -258,8 +312,12 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
             if (act[s].layer >= 0)
                 gt4_spu_voice_render(&act[s].v, dry, wet, (int)n);
         float tmono[SL_TICK] = {0};
-        if (turbo_on)
-            gt4_turbo_mix(&turbo, throttle, rpm, tmono, (int)n);
+        if (turbo_on) {
+            if (dyn_mode)
+                gt4_turbo_mix_state(&turbo, throttle, dyn_boost, rpm, tmono, (int)n);
+            else
+                gt4_turbo_mix(&turbo, throttle, rpm, tmono, (int)n);
+        }
         for (size_t i = 0; i < n * 2; i++) {
             int32_t v = dry[i];
             v += (int32_t)(tmono[i >> 1] * SL_TURBO_GAIN);

@@ -38,10 +38,26 @@ typedef struct gt4_turbo_synth {
     float s_rate0, s_rate1, s_pitch0, s_pitch1, s_tone, s_noise, s_tau, s_burst;
     int flavor; float c_q;
     float bov_left, bov_len, bov_env;
+
+    /* state-driven dynamic flutter: trapped pressure + irregular pulse bunches */
+    unsigned dyn_rng;
+    float dyn_pressure;      /* trapped boost energy, 0..~1 */
+    float dyn_progress;      /* surge age 0..1: grouping rate climbs as pipe empties */
+    float dyn_group_phase;   /* 0..1 bunch clock */
+    float dyn_bunch_left;    /* grains left in the current bunch */
+    float dyn_grain_timer;   /* seconds to the next grain */
+    float dyn_pulse_age, dyn_pulse_len, dyn_pulse_amp, dyn_pulse_drift;
+    float dyn_throttle_prev;
+    float dyn_low_l, dyn_low_b, dyn_mid_l, dyn_mid_b, dyn_hi_l, dyn_hi_b;
 } gt4_turbo_synth;
 
 void gt4_turbo_init(gt4_turbo_synth *t, int stage, unsigned kit_hash, float sample_rate);
+void gt4_turbo_set_seed(gt4_turbo_synth *t, unsigned seed);
 /* Add n mono samples of turbo layer into out. throttle 0..1, rpm engine rpm. */
 void gt4_turbo_mix(gt4_turbo_synth *t, float throttle, int rpm, float *out, int n);
+/* State-driven flutter: throttle 0..1, boost 0..1, rpm engine rpm. Surge is an
+   emergent output of trapped boost versus throttle demand, not a lift event. */
+void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rpm,
+                         float *out, int n);
 
 #endif
