@@ -263,6 +263,9 @@ int sound_lab_bench(const char *disc, unsigned id, int variant, int rpm0, int rp
             rpm = (int)rpmf;
         }
         int16_t vol = (int16_t)(SL_FULL * (0.35f + 0.65f * throttle));
+        /* dyn bench full lift: the engine is off; only the turbo flutter remains */
+        if (dyn_mode && (dyn_scenario == 0 || dyn_scenario == 3) && throttle < 0.05f)
+            vol = 0;
         gt4_engine_control_step_ex(bank, &ctl, rpm, vol, vol, sine, voiced);
         int want[2] = {ctl.voice[0].layer, ctl.voice[1].layer};
         for (int k = 0; k < 2; k++) {
