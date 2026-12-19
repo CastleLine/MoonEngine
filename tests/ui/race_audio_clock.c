@@ -17,9 +17,19 @@ static void fixture_release(void *user)
 }
 #define plat_audio_set_music fixture_music
 #define plat_audio_release_music fixture_release
+#define gt4_race_run_conductor fixture_conductor
+#define gt4_race_run_finished fixture_finished
+#define gt4_race_run_license_result fixture_license_result
+#define gt4_race_run_hud fixture_hud
+#define gt4_race_queue_take fixture_queue_take
 #include "../../src/app/race_audio.c"
 #undef plat_audio_set_music
 #undef plat_audio_release_music
+#undef gt4_race_run_conductor
+#undef gt4_race_run_finished
+#undef gt4_race_run_license_result
+#undef gt4_race_run_hud
+#undef gt4_race_queue_take
 static Uint8 fixture_key[SDL_NUM_SCANCODES];
 static const Uint8 *fixture_keys(int *n)
 {
@@ -33,6 +43,75 @@ static void observed_audio_step(race_audio *a, const gt4_race_run *run);
 #include "../../src/app/race_game.c"
 #undef race_audio_step
 #undef SDL_GetKeyboardState
+/* Headless stand-ins for the race accessors and HUD font so the pause-wind
+   regression can drive race_audio_update() without loading the disc. */
+static float fixture_speed = 50.f;
+extern uint8_t *gt4_phys_mem;
+uint32_t fixture_conductor(const gt4_race_run *r)
+{
+    (void)r;
+    return 0x100;
+}
+int fixture_finished(const gt4_race_run *r)
+{
+    (void)r;
+    return 0;
+}
+int fixture_license_result(const gt4_race_run *r, int32_t *state, uint32_t *time)
+{
+    (void)r;
+    if (state)
+        *state = 0;
+    if (time)
+        *time = 0;
+    return 0;
+}
+int fixture_hud(const gt4_race_run *r, int i, gt4_race_hud *out)
+{
+    (void)r;
+    (void)i;
+    memset(out, 0, sizeof *out);
+    out->speed = fixture_speed;
+    return 1;
+}
+int fixture_queue_take(uint32_t q, int32_t kind, uint32_t *value, int take)
+{
+    (void)q;
+    (void)kind;
+    (void)value;
+    (void)take;
+    return 0;
+}
+void app_music_download_open(void)
+{
+}
+void hud_font_draw(int size, int x, int y, const char *text, int tracking,
+                   const uint8_t rgba[4])
+{
+    (void)size;
+    (void)x;
+    (void)y;
+    (void)text;
+    (void)tracking;
+    (void)rgba;
+}
+int hud_font_width(int size, const char *text, int tracking)
+{
+    (void)size;
+    (void)text;
+    (void)tracking;
+    return 0;
+}
+int hud_font_height(int size)
+{
+    (void)size;
+    return 8;
+}
+int hud_font_atlas_bytes(int size)
+{
+    (void)size;
+    return 0;
+}
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \
@@ -135,9 +214,47 @@ static void observed_audio_step(race_audio *a, const gt4_race_run *run)
 int main(int argc, char **argv)
 {
     CHECK(argc>=2);
-    if (argc == 3 && (!strcmp(argv[2], "--wind-pause") ||
-                      !strcmp(argv[2], "--wind-pause-negative"))) {
-        int negative = !strcmp(argv[2], "--wind-pause-negative");
+    const char *wind_mode = argc == 2 ? argv[1] : argc == 3 ? argv[2] : NULL;
+    if (wind_mode && !strcmp(wind_mode, "--wind-pause-update")) {
+        race_audio a = {0};
+        a.mutex = SDL_CreateMutex();
+        CHECK(a.mutex);
+        a.have_setup = 1;
+        if (!gt4_phys_mem) {
+            gt4_phys_mem = calloc(1, 0x2000);
+            CHECK(gt4_phys_mem);
+        }
+        video_settings vs;
+        video_settings_init(&vs, 0, NULL);
+        vs.current.speed_wind = 1;
+        race_audio_pause(&a, 1);
+        CHECK(SDL_AtomicGet(&a.music_paused) == 1);
+        CHECK(SDL_AtomicGet(&a.wind_on) == 0);
+        SDL_AtomicSet(&a.wind_speed, 12345);
+        float eye[3] = {0, 0, 0}, rows[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        gt4_race_run *run = (gt4_race_run *)&a;
+        race_audio_update(&a, run, eye, rows, 0, -1, 0);
+        CHECK(SDL_AtomicGet(&a.wind_on) == 0);
+        CHECK(SDL_AtomicGet(&a.wind_speed) == 12345);
+        int16_t pcm[1024];
+        render(pcm, 512, &a);
+        int ringing = 0;
+        for (int i = 0; i < 1024; i++)
+            ringing |= pcm[i] != 0;
+        CHECK(!ringing);
+        race_audio_pause(&a, 0);
+        CHECK(SDL_AtomicGet(&a.music_paused) == 0);
+        race_audio_update(&a, run, eye, rows, 0, -1, 0);
+        CHECK(SDL_AtomicGet(&a.wind_on) == 1);
+        int expected = (int)(fixture_speed * 3.6f * 100.f);
+        CHECK(SDL_AtomicGet(&a.wind_speed) == expected);
+        SDL_DestroyMutex(a.mutex);
+        puts("PASS race wind: update while paused keeps wind silent, resume re-arms at live speed.");
+        return 0;
+    }
+    if (wind_mode && (!strcmp(wind_mode, "--wind-pause") ||
+                      !strcmp(wind_mode, "--wind-pause-negative"))) {
+        int negative = !strcmp(wind_mode, "--wind-pause-negative");
         race_audio a = {0};
         a.mutex = SDL_CreateMutex();
         CHECK(a.mutex);

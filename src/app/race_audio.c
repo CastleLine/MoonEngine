@@ -933,8 +933,10 @@ void race_audio_update(race_audio *a, const gt4_race_run *run, const float *eye,
     a->have_camera = 1;
     gt4_race_hud hud;
     float kmh = gt4_race_run_hud(run, 0, &hud) ? hud.speed * 3.6f : 0.f;
-    SDL_AtomicSet(&a->wind_on, video_settings_speed_wind());
-    SDL_AtomicSet(&a->wind_speed, (int)(kmh * 100.f));
+    if (!SDL_AtomicGet(&a->music_paused)) {
+        SDL_AtomicSet(&a->wind_on, video_settings_speed_wind());
+        SDL_AtomicSet(&a->wind_speed, (int)(kmh * 100.f));
+    }
     music_volume_update(a, run);
     if (!a->playing)
         a->playing = plat_audio_set_music(render, a) == 0;
