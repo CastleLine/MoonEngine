@@ -128,6 +128,23 @@ void gt4_turbo_set_seed(gt4_turbo_synth *t, unsigned seed)
     t->dyn_rough_timer = 0.0012f + 0.0018f * dyn_rand(t);
 }
 
+int gt4_turbo_layer_for_stage(int stage)
+{
+    if (stage < 0)
+        return GT4_TURBO_LAYER_NONE;
+    if (stage <= 2)
+        return GT4_TURBO_LAYER_FLUTTER; /* stock/0, upgrades 1-2 */
+    return GT4_TURBO_LAYER_BIG;         /* upgrade 3+: placeholder, TODO captain picks it */
+}
+
+void gt4_turbo_init_layer(gt4_turbo_synth *t, int layer, unsigned kit_hash, float sample_rate)
+{
+    if (!t)
+        return;
+    /* Layer 2 is a placeholder bright/larger voice (mix_state stage 3). */
+    gt4_turbo_init(t, layer == GT4_TURBO_LAYER_BIG ? 3 : 1, kit_hash, sample_rate);
+}
+
 void gt4_turbo_mix(gt4_turbo_synth *t, float throttle, int rpm, float *out, int n)
 {
     const float dt = 1.f / t->sr;
@@ -274,20 +291,30 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
     const int si = t->stage - 1;
     /* the surge reservoir stays the trigger; the chuff voice is the measured
        anatomy: ~10-14 Hz gliding vowel bursts with a never-zero VCA floor */
-    static const float floorp[3] = {0.020f, 0.019f, 0.018f};
-    static const float drain_tau[3] = {1.15f, 1.10f, 1.05f};
-    static const float form_start[3] = {640.f, 620.f, 630.f};
-    static const float form_end[3] = {245.f, 235.f, 240.f};
-    const float q_form = 0.15f, q_upper = 0.45f, q_air = 0.40f, q_air2 = 0.45f;
-    const float w_form = 1.00f, w_upper = 0.600f, w_air = 0.190f, w_air2 = 0.095f;
-    const float vca_floor = 0.62f;
+    static const float floorp[3] = {0.020f, 0.019f, 0.015f};
+    static const float drain_tau[3] = {1.15f, 1.10f, 1.70f};
+    static const float form_start[3] = {640.f, 620.f, 920.f};
+    static const float form_end[3] = {245.f, 235.f, 360.f};
+    /* stage 3 is the placeholder BIG/BRIGHT voice, TODO: captain picks it */
+    const float q_form = si == 2 ? 0.24f : 0.15f;
+    const float q_upper = si == 2 ? 0.50f : 0.45f;
+    const float q_air = si == 2 ? 0.36f : 0.40f;
+    const float q_air2 = si == 2 ? 0.40f : 0.45f;
+    const float w_form = si == 2 ? 0.480f : 1.00f;
+    const float w_upper = si == 2 ? 0.450f : 0.600f;
+    const float w_air = si == 2 ? 0.320f : 0.190f;
+    const float w_air2 = si == 2 ? 0.210f : 0.095f;
+    const float vca_floor = si == 2 ? 0.55f : 0.62f;
     const float target = boost * boost;
     float sf = 2.f * sinf(3.14159265f * clampf(t->formant, 80.f, t->sr * 0.2f) / t->sr);
     float gf = 2.f * sinf(3.14159265f * clampf(t->formant * 1.15f, 80.f, t->sr * 0.2f) / t->sr);
     float bf = clampf(boost, 0.f, 1.2f);
-    float f_upper = 2.f * sinf(3.14159265f * clampf(1000.f, 80.f, t->sr * 0.2f) / t->sr);
-    float f_air = 2.f * sinf(3.14159265f * clampf(3500.f, 80.f, t->sr * 0.2f) / t->sr);
-    float f_air2 = 2.f * sinf(3.14159265f * clampf(7000.f, 80.f, t->sr * 0.2f) / t->sr);
+    float up_hz = si == 2 ? 1600.f : 1000.f;
+    float air_hz = si == 2 ? 4800.f : 3500.f;
+    float air2_hz = si == 2 ? 9000.f : 7000.f;
+    float f_upper = 2.f * sinf(3.14159265f * clampf(up_hz, 80.f, t->sr * 0.2f) / t->sr);
+    float f_air = 2.f * sinf(3.14159265f * clampf(air_hz, 80.f, t->sr * 0.2f) / t->sr);
+    float f_air2 = 2.f * sinf(3.14159265f * clampf(air2_hz, 80.f, t->sr * 0.2f) / t->sr);
 
     /* PUSHH stays for valved stages: a real lift from boost vents the pipe. */
     if (t->valve > 0 && t->dyn_throttle_prev > 0.30f && throttle < 0.05f && boost > 0.30f) {
@@ -327,7 +354,7 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
         if (surging) {
             /* slow reservoir e-fold early, then the pipe empties faster so the
                stage-1 train is silent before lift+3 s */
-            float blend = clampf((t->dyn_age - 0.90f) / 0.45f, 0.f, 1.f);
+            float blend = clampf((t->dyn_age - (si == 2 ? 1.20f : 0.90f)) / 0.45f, 0.f, 1.f);
             float tau_now = drain_tau[si] + (0.45f - drain_tau[si]) * blend;
             t->dyn_pressure *= expf(-dt / tau_now);
             if (t->dyn_pressure < 0.f)
@@ -336,7 +363,10 @@ void gt4_turbo_mix_state(gt4_turbo_synth *t, float throttle, float boost, int rp
             t->dyn_progress = clampf(t->dyn_age / 1.0f, 0.f, 1.f);
             t->dyn_gate += (1.f - t->dyn_gate) * fminf(1.f, dt / 0.006f);
             ratio = clampf(t->dyn_pressure / t->dyn_startp, 0.f, 1.2f);
-            rate = clampf(10.f + 4.f * (1.f - ratio), 8.f, 15.f);
+            if (si == 2)
+                rate = clampf(8.f + 3.5f * (1.f - ratio), 6.f, 14.f);
+            else
+                rate = clampf(10.f + 4.f * (1.f - ratio), 8.f, 15.f);
             t->dyn_phase += rate * t->dyn_jitter * dt;
             if (t->dyn_phase >= 1.f) {
                 t->dyn_phase -= 1.f;

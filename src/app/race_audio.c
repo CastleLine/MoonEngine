@@ -13,6 +13,7 @@
 #include "race_car_sound.h"
 #include "sound_driver.h"
 #include "spu.h"
+#include "sound_turbo.h"
 #include "pcm_music.h"
 #include "save.h"
 #include "car.h"
@@ -24,7 +25,8 @@
 #include <stdio.h>
 
 enum { CARS = 6, AUDIO_CARS = MOON_MAX_CARS, BLOCK = 512, VOICES = GT4_SD_VOICES,
-       REVERB = 1 << 17 };
+       REVERB = 1 << 17, TURBO_RATE = 48000 };
+#define TURBO_GAIN_BENCH 9000.f /* same order as sound_lab SL_TURBO_GAIN */
 struct race_audio {
     gt4_vol *vol;
     gt4_race_effects *effects;
@@ -81,6 +83,12 @@ struct race_audio {
     gt4_spu_reverb reverb[2];
     int16_t *reverb_area;
     float music_volume;
+    /* part-attached dynamic turbo layer (TURBINEKIT row byte 8 stage map):
+       per-car synth, live inputs and mix gain; no turbine -> layer 0 */
+    gt4_turbo_synth turbo[AUDIO_CARS];
+    int turbo_layer[AUDIO_CARS], turbo_stage[AUDIO_CARS];
+    SDL_atomic_t turbo_throttle[AUDIO_CARS], turbo_boost[AUDIO_CARS];
+    SDL_atomic_t turbo_rpm[AUDIO_CARS], turbo_gain[AUDIO_CARS];
     SDL_atomic_t wind_on, wind_speed;
     float wind_lp, wind_bp;
     uint32_t wind_seed;
@@ -200,6 +208,25 @@ static void render(int16_t *out, int frames, void *user)
                 int add = (int)((a->wind_lp - a->wind_bp) * gain * 32767.f);
                 dry[i] += add;
                 dry[i + 1] += add;
+            }
+        }
+        if (!SDL_AtomicGet(&a->music_paused)) {
+            for (int c = 0; c < a->cars + a->phantoms; c++) {
+                if (!a->turbo_layer[c])
+                    continue;
+                float mono[BLOCK];
+                memset(mono, 0, (size_t)n * sizeof mono[0]);
+                float throttle = (float)SDL_AtomicGet(&a->turbo_throttle[c]) / 10000.f;
+                float boost = (float)SDL_AtomicGet(&a->turbo_boost[c]) / 10000.f;
+                int rpm = SDL_AtomicGet(&a->turbo_rpm[c]);
+                int gain = SDL_AtomicGet(&a->turbo_gain[c]);
+                gt4_turbo_mix_state(&a->turbo[c], throttle, boost, rpm, mono, n);
+                if (gain > 0)
+                    for (int k = 0; k < n; k++) {
+                        int add = (int)(mono[k] * (float)gain);
+                        dry[k * 2] += add;
+                        dry[k * 2 + 1] += add;
+                    }
             }
         }
         for (int c = 0; c < 2; c++)
@@ -329,6 +356,54 @@ static uint32_t boot_seed(void)
             seed = 0x12345678;
     }
     return seed;
+}
+
+/* Part-attached turbo layer: TURBINEKIT row byte 8 is the kit stage (0 stock/
+   factory, 1.. upgrades), byte 9 nonzero means a turbine is fitted. */
+static void turbo_part_init(race_audio *a, int i, unsigned engine_id, int stage)
+{
+    if (!a || i < 0 || i >= AUDIO_CARS || stage < 0)
+        return;
+    int layer = gt4_turbo_layer_for_stage(stage);
+    if (!layer)
+        return;
+    a->turbo_layer[i] = layer;
+    a->turbo_stage[i] = stage;
+    unsigned kit_hash = (engine_id ? engine_id : 21609u) * 2654435761u +
+                        (unsigned)stage * 131u + (unsigned)i * 17u + 1u;
+    gt4_turbo_init_layer(&a->turbo[i], layer, kit_hash, (float)TURBO_RATE);
+    uint64_t t = plat_time_ns();
+    gt4_turbo_set_seed(&a->turbo[i], kit_hash ^ (unsigned)(t ^ (t >> 32)));
+    if (getenv("MOON_SOUND_TRACE"))
+        printf("race audio: car %d turbine stage %d -> layer %d\n", i, stage, layer);
+}
+
+static void turbo_live_update(race_audio *a, int i, uint32_t car)
+{
+    if (!a || !a->turbo_layer[i] || !car)
+        return;
+    float throttle = GT4_F32(car + CAR_THROTTLE_IN);
+    if (!(throttle > 0.f))
+        throttle = 0.f;
+    else if (throttle > 1.f)
+        throttle = 1.f;
+    /* physics boost is 1 + pressure (gt4_engine_boost returns 1+boost) */
+    float boost = GT4_F32(car + CAR_FIELD_BOOST_SMOOTH) - 1.0f;
+    if (!(boost > 0.f))
+        boost = 0.f;
+    else if (boost > 1.5f)
+        boost = 1.5f;
+    int rpm = (int)(int16_t)GT4_U16(car + CAR_ENGINE_RPM);
+    /* same order as the bench (SL_TURBO_GAIN) under the effects master */
+    float gain = TURBO_GAIN_BENCH * a->setup.master / 0.4f;
+    if (!(gain > 0.f))
+        gain = 0.f;
+    else if (gain > 18000.f)
+        gain = 18000.f;
+    SDL_AtomicSet(&a->turbo_throttle[i], (int)(throttle * 10000.f + 0.5f));
+    SDL_AtomicSet(&a->turbo_boost[i], (int)(boost * 10000.f + 0.5f));
+    SDL_AtomicSet(&a->turbo_rpm[i], rpm);
+    SDL_AtomicSet(&a->turbo_gain[i], (int)(gain + 0.5f));
 }
 
 race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
@@ -484,8 +559,11 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
         int variant = 0;
         if (fetch_row(garage, 0xd0, row))
             variant = row[6];
-        if (fetch_row(garage, 0xb0, row) && row[9])
+        int turbo_stage = -1;
+        if (fetch_row(garage, 0xb0, row) && row[9]) {
             variant += 4;
+            turbo_stage = row[8];
+        }
         if (i == 0 && getenv("MOON_SOUND_VARIANT")) /* dev: force the muffler/turbo folder, 0..7 */
             variant = atoi(getenv("MOON_SOUND_VARIANT"));
         const char *label = gt4_specdb_label_for_id(
@@ -499,6 +577,7 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
         printf("race audio: car %d engine=%05u variant=%d layers=%u/%u/%u\n", i, id, variant,
                a->bank[i][0] ? a->bank[i][0]->count : 0, a->road ? a->road->count : 0,
                a->bank[i][2] ? a->bank[i][2]->count : 0);
+        turbo_part_init(a, i, id, turbo_stage);
     }
     for (int j = 0; j < a->phantoms; j++) {
         uint32_t entry = gt4_race_run_phantom_entry(run, j);
@@ -525,8 +604,11 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
         int variant = 0;
         if (fetch_row(garage, 0xd0, row))
             variant = row[6];
-        if (fetch_row(garage, 0xb0, row) && row[9])
+        int turbo_stage = -1;
+        if (fetch_row(garage, 0xb0, row) && row[9]) {
             variant += 4;
+            turbo_stage = row[8];
+        }
         const char *label = gt4_specdb_label_for_id(labels, labels_size, GT4_U32(garage));
         a->bank[i][0] = gt4_engine_bank_open_car(a->vol, label, id, -1);
         a->bank[i][1] = a->road;
@@ -536,6 +618,7 @@ race_audio *race_audio_open_replay(const char *disc, const gt4_race_run *run,
         printf("race audio: car %d engine=%05u variant=%d layers=%u/%u/%u\n", i, id, variant,
                a->bank[i][0] ? a->bank[i][0]->count : 0, a->road ? a->road->count : 0,
                a->bank[i][2] ? a->bank[i][2]->count : 0);
+        turbo_part_init(a, i, id, turbo_stage);
     }
     free(labels);
     for (int k = 0; k < 10; k++)
@@ -778,6 +861,7 @@ static void tick(race_audio *a, const gt4_race_run *run, const float *eye, const
                 gt4_sd_stop(a->sd, &a->tone[i][k]);
         }
         gt4_car_sound_requests(&f, a->state + i, &a->setup, &out);
+        turbo_live_update(a, i, car);
         static const int engine_order[3] = {0, 1, 2};
         for (int k = 0; k < 3; k++) {
             gt4_car_sound_engine *e = out.engine + engine_order[k];

@@ -62,6 +62,13 @@ typedef struct gt4_turbo_synth {
 
 void gt4_turbo_init(gt4_turbo_synth *t, int stage, unsigned kit_hash, float sample_rate);
 void gt4_turbo_set_seed(gt4_turbo_synth *t, unsigned seed);
+/* TURBINEKIT row byte 8 is the stage/level (0 stock/factory, 1.. upgrades);
+   byte 9 nonzero means a turbine is fitted. Layers are the sonic voices:
+   1 = the measured R2 dynamic flutter (stock + upgrades 1-2);
+   2 = placeholder larger/bright voice for upgrade 3+ (TODO: captain picks it). */
+enum { GT4_TURBO_LAYER_NONE = 0, GT4_TURBO_LAYER_FLUTTER = 1, GT4_TURBO_LAYER_BIG = 2 };
+int gt4_turbo_layer_for_stage(int stage);
+void gt4_turbo_init_layer(gt4_turbo_synth *t, int layer, unsigned kit_hash, float sample_rate);
 /* Add n mono samples of turbo layer into out. throttle 0..1, rpm engine rpm. */
 void gt4_turbo_mix(gt4_turbo_synth *t, float throttle, int rpm, float *out, int n);
 /* State-driven flutter: throttle 0..1, boost 0..1, rpm engine rpm. Surge is an
