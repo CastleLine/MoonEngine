@@ -16,7 +16,7 @@
 
 #define VRAM_SIZE (4u * 1024 * 1024)
 
-enum { PSMCT32 = 0x00, PSMCT24 = 0x01, PSMT8 = 0x13, PSMT4 = 0x14 };
+enum { PSMCT32 = 0x00, PSMCT24 = 0x01, PSMT8 = 0x13, PSMT4 = 0x14, PSMT4HL = 0x24, PSMT4HH = 0x2C };
 
 static const uint8_t blk32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21},
                                     {2, 3, 6, 7, 18, 19, 22, 23},
@@ -156,7 +156,12 @@ int tex1_decode(const uint8_t *d, size_t size, tex1_image **out)
         return -1;
     unsigned ntex = le16(d + 0x14), ntr = le16(d + 0x16);
     uint32_t ptex = le32(d + 0x18), ptr = le32(d + 0x1c);
-    if (!ntex || (uint64_t)ptex + 0x28ull * ntex > size || (uint64_t)ptr + 12ull * ntr > size)
+    if (!ntex) { /* An authored empty set: nothing to load, not a failure. */
+        if (out)
+            *out = NULL;
+        return 0;
+    }
+    if ((uint64_t)ptex + 0x28ull * ntex > size || (uint64_t)ptr + 12ull * ntr > size)
         return -1;
 
     uint8_t *vram = calloc(1, VRAM_SIZE);
@@ -219,7 +224,8 @@ int tex1_decode(const uint8_t *d, size_t size, tex1_image **out)
             goto fail;
         uint8_t pal[256][4], palalpha[256];
         unsigned cpsm = (unsigned)((tex0 >> 51) & 15);
-        if (cpsm == 2 && psm == PSMT4 && csa == 0 && !((tex0 >> 55) & 1)) {
+        if (cpsm == 2 && (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) && csa == 0 &&
+            !((tex0 >> 55) & 1)) {
             const uint8_t *palette = NULL;
             for (unsigned j = 0; j < ntr; j++) {
                 const uint8_t *tr = d + ptr + 12 * j;
@@ -247,6 +253,9 @@ int tex1_decode(const uint8_t *d, size_t size, tex1_image **out)
         else if (psm == PSMT4)
             for (unsigned k = 0; k < 16; k++)
                 clut(vram, cbp, csa * 16 + k, pal[k], &palalpha[k]);
+        else if (psm == PSMT4HL || psm == PSMT4HH)
+            for (unsigned k = 0; k < 16; k++)
+                clut(vram, cbp, csa * 16 + k, pal[k], &palalpha[k]);
         uint8_t *o = imgs[i].rgba;
         for (uint32_t y = 0; y < h; y++)
             for (uint32_t x = 0; x < w; x++, o += 4) {
@@ -258,6 +267,13 @@ int tex1_decode(const uint8_t *d, size_t size, tex1_image **out)
                     unsigned sh;
                     uint32_t a = addr4(tbp, tbw, x, y, &sh);
                     unsigned index = (vram[a] >> sh) & 15;
+                    memcpy(o, pal[index], 4);
+                    imgs[i].native_alpha[y * w + x] = palalpha[index];
+                } else if (psm == PSMT4HL || psm == PSMT4HH) {
+                    /* PSMT4HH keeps its index in bits 31..28 and PSMT4HL in
+                       bits 27..24 of the 32-bit PSMCT32 word. */
+                    uint32_t a = (addr32(tbp, tbw, x, y) + 3) & (VRAM_SIZE - 1);
+                    unsigned index = psm == PSMT4HH ? (vram[a] >> 4) & 15 : vram[a] & 15;
                     memcpy(o, pal[index], 4);
                     imgs[i].native_alpha[y * w + x] = palalpha[index];
                 } else if (psm == PSMCT32) {
@@ -305,14 +321,17 @@ int tex1_decode(const uint8_t *d, size_t size, tex1_image **out)
             for (uint32_t y = 0; y < mh; y++)
                 for (uint32_t x = 0; x < mw; x++) {
                     uint8_t *pixel = pixels + ((size_t)y * mw + x) * 4;
-                    if (psm == PSMT8 || psm == PSMT4) {
+                    if (psm == PSMT8 || psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) {
                         unsigned index;
                         if (psm == PSMT8)
                             index = vram[addr8(bp, bw, x, y)];
-                        else {
+                        else if (psm == PSMT4) {
                             unsigned sh;
                             uint32_t a = addr4(bp, bw, x, y, &sh);
                             index = (vram[a] >> sh) & 15;
+                        } else {
+                            uint32_t a = (addr32(bp, bw, x, y) + 3) & (VRAM_SIZE - 1);
+                            index = psm == PSMT4HH ? (vram[a] >> 4) & 15 : vram[a] & 15;
                         }
                         memcpy(pixel, pal[index], 3);
                         pixel[3] = palalpha[index];

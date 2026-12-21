@@ -1022,6 +1022,23 @@ static void install(race_view *v, race_asset *a)
     v->ground = g.pos[1];
     gt4_course_height(&a->course, g.pos[0], g.pos[2], g.pos[1] + 2, &v->ground);
     SWP_CHECKPOINT("race upload world begin");
+    /* New York's asphalt decals share one 32x32 solid-black texture. Drop
+       only its triangles; model 27 also holds the garage and walls. */
+    if (!strcmp(v->course_request, "newyork") && !getenv("MOON_NO_ROAD_DECALS") && a->world &&
+        a->world->ntextures > 70 && a->world->textures[70].width == 32 &&
+        a->world->textures[70].height == 32) {
+        gt4_model *wm = a->world;
+        int kept = 0;
+        for (int i = 0; i < wm->count; i++) {
+            gt4_triangle *t = &wm->triangles[i];
+            if (t->texture == 70)
+                continue;
+            wm->triangles[kept++] = *t;
+        }
+        if (getenv("MOON_PIT_LAYOUT_LOG"))
+            fprintf(stderr, "newyork decals: removed=%d\n", wm->count - kept);
+        wm->count = kept;
+    }
     v->world = r3d_mesh_create(a->world);
     SWP_CHECKPOINT("race upload world end");
     v->photo_map = r3d_mesh_create(a->photo_map);
@@ -3364,6 +3381,7 @@ static void strike_draw(race_view *v, const r3d_view *world, const float pos[3],
     }
 }
 
+static const uint8_t *pit_filter_models(const race_view *v, const uint8_t *list);
 static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float x, float y, float w,
                           float h)
 {
@@ -3563,7 +3581,8 @@ static int draw_scene_box(race_view *v, int pregrid, int menu, int photo, float 
         r3d_draw(v->far, &world);
     r3d_view selected = world;
     unsigned pass = v->screen_reflect ? 1 : split_mode ? 2 : 0;
-    selected.model_list = gt4_course_vision_select(v->now->vision + pass, world.cam, NULL);
+    selected.model_list =
+        pit_filter_models(v, gt4_course_vision_select(v->now->vision + pass, world.cam, NULL));
 #if !defined(__SWITCH__) && !defined(MOON_SWITCH_RENDER_TEST) && !defined(__ANDROID__)
     if (!pregrid) r3d_shadow_map_bind(v->mapped_shadow_ready ? v->mapped_shadow : NULL);
 #endif
@@ -3781,6 +3800,78 @@ void race_view_daylight_time(race_view *v,double seconds)
     (void)v;(void)seconds;
 #endif
 }
+/* Four courses draw their own overhead pit structure in the world mesh.
+   0.5.2 draws no generated rig, so hiding those world models is the plain
+   pit: Grand Valley East's hanging bar, Seattle/Trial Mountain's post and
+   arm, and Sarthe's hanging beam and banner. */
+static int pit_hide_course(const race_view *v, int *hide)
+{
+    static const int grandvalley[] = {245, 213};
+    static const int seattle[] = {124, 125};
+    static const int sarthe[] = {498, 463};
+    static const int trialmt[] = {39, 40};
+    const int *models = NULL;
+    int count = 0;
+    if (!v)
+        return 0;
+    if (!strcmp(v->course_request, "grandvalley_east")) {
+        models = grandvalley;
+        count = 2;
+    } else if (!strcmp(v->course_request, "seattle")) {
+        models = seattle;
+        count = 2;
+    } else if (!strcmp(v->course_request, "sarthe")) {
+        models = sarthe;
+        count = 2;
+    } else if (!strcmp(v->course_request, "trialmt")) {
+        models = trialmt;
+        count = 2;
+    }
+    for (int i = 0; i < count; i++)
+        hide[i] = models[i];
+    return count;
+}
+
+/* Drop the hidden pit models from the course's Vls0 submission. The list
+   lives until the world draw later in this frame. */
+static const uint8_t *pit_filter_models(const race_view *v, const uint8_t *list)
+{
+    static uint8_t filtered[2 + 2 * 8192];
+    static int logged;
+    int hide[4], count = pit_hide_course(v, hide);
+    if (getenv("MOON_PIT_NO_HIDE"))
+        return list;
+    if (!count)
+        return list;
+    if (!logged && getenv("MOON_PIT_LAYOUT_LOG")) {
+        fprintf(stderr, "pit hide: course=%s hide=", v->course_request);
+        for (int k = 0; k < count; k++)
+            fprintf(stderr, " %d", hide[k]);
+        fprintf(stderr, "\n");
+        logged = 1;
+    }
+    unsigned n = list ? (unsigned)list[0] | (unsigned)list[1] << 8
+                      : (v->now && v->now->world ? v->now->world->source_models : 0);
+    unsigned out = 0;
+    for (unsigned i = 0; i < n && out < 8192; i++) {
+        unsigned model = list ? (unsigned)list[2 + i * 2] | (unsigned)list[3 + i * 2] << 8 : i;
+        int drop = 0;
+        for (int k = 0; k < count; k++)
+            if ((int)model == hide[k]) {
+                drop = 1;
+                break;
+            }
+        if (drop)
+            continue;
+        filtered[2 + out * 2] = (uint8_t)(model & 0xff);
+        filtered[3 + out * 2] = (uint8_t)(model >> 8);
+        out++;
+    }
+    filtered[0] = (uint8_t)(out & 0xff);
+    filtered[1] = (uint8_t)(out >> 8);
+    return filtered;
+}
+
 int race_view_draw(race_view *v)
 {
     split_entry = 0;
