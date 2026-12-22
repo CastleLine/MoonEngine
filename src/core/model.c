@@ -1414,8 +1414,11 @@ static gt4_model *decode_zone(const uint8_t *bytes, size_t size, int color, int 
             memcpy(m->textures + m->ntextures, images, count * sizeof *images);
             m->ntextures += count;
             free(images);
-        } else
+        } else if (count < 0) {
             m->unsupported++;
+            if (getenv("MOON_MODEL_TEXTURE_LOG"))
+                fprintf(stderr, "model: texture set %u failed\n", i);
+        }
     }
     unsigned models = u16(d + 22);
     size_t mo = u32(d + 56);
